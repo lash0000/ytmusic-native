@@ -16,7 +16,7 @@ namespace YouTubeMusicNative.Services;
 /// </summary>
 public sealed partial class UpdateService : ObservableObject, IDisposable
 {
-    public const string Repository = "mybugga/youtube-music-native";
+    public const string Repository = "lash0000/ytmusic-native";
     public const string ReleasesUrl = "https://github.com/" + Repository + "/releases";
 
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);

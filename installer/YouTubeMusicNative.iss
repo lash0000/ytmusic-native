@@ -14,7 +14,7 @@
 #define AppName "YouTube Music Native"
 #define AppKey "YouTubeMusicNative"
 #define AppExe "YouTubeMusicNative.exe"
-#define AppUrl "https://github.com/mybugga/youtube-music-native"
+#define AppUrl "https://github.com/lash0000/ytmusic-native"
 #define AuthorName "Kenneth Obsequio (@lash0000)"
 #define AuthorUrl "https://gitlab.com/kenbusano"
 

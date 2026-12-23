@@ -26,7 +26,7 @@ easily takes 500 MB–1 GB of RAM. This app plays the same music in a fraction o
 ## Install
 
 Download **`YouTubeMusicNative-<version>-setup.exe`** from the
-[latest release](https://github.com/mybugga/youtube-music-native/releases/latest) and run it.
+[latest release](https://github.com/lash0000/ytmusic-native/releases/latest) and run it.
 
 - The first page asks who it's for:
   - **Only for me** (the default, no admin prompt) installs into `%LocalAppData%\Programs\YouTubeMusicNative`.
