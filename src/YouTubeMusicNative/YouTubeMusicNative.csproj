@@ -20,6 +20,10 @@
     <Product>YouTube Music Native</Product>
     <AssemblyTitle>YouTube Music Native</AssemblyTitle>
     <Description>Lightweight native YouTube Music player</Description>
+    <Authors>Kenneth Obsequio (@lash0000)</Authors>
+    <Company>Kenneth Obsequio (@lash0000)</Company>
+    <Copyright>Copyright © Kenneth Obsequio (@lash0000)</Copyright>
+    <PackageProjectUrl>https://gitlab.com/kenbusano</PackageProjectUrl>
 
     <!-- Memory: workstation, non-concurrent GC keeps the heap and background threads small. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>

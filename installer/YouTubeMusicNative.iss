@@ -14,17 +14,24 @@
 #define AppKey "YouTubeMusicNative"
 #define AppExe "YouTubeMusicNative.exe"
 #define AppUrl "https://github.com/mybugga/youtube-music-native"
+#define AuthorName "Kenneth Obsequio (@lash0000)"
+#define AuthorUrl "https://gitlab.com/kenbusano"
 
 [Setup]
 AppId={{6E0B8E0B-5B7B-4C1E-9D2A-7C1F3A9E4B21}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-AppPublisher={#AppName}
-AppPublisherURL={#AppUrl}
+AppPublisher={#AuthorName}
+AppPublisherURL={#AuthorUrl}
+AppContact={#AuthorUrl}
 AppSupportURL={#AppUrl}/issues
 AppUpdatesURL={#AppUrl}/releases
 VersionInfoVersion={#AppVersion}
+VersionInfoCompany={#AuthorName}
+VersionInfoDescription={#AppName} Setup
+VersionInfoProductName={#AppName}
+VersionInfoCopyright=Copyright © {#AuthorName}
 ; {autopf} is %LocalAppData%\Programs for a per-user install (same folder as before) and Program Files for all users.
 DefaultDirName={autopf}\{#AppKey}
 DefaultGroupName={#AppName}
