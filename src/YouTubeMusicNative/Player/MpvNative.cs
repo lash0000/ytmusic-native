@@ -107,6 +107,15 @@ internal static partial class MpvNative
     [LibraryImport(Lib, EntryPoint = "mpv_get_property", StringMarshalling = StringMarshalling.Utf8)]
     public static partial int GetProperty(IntPtr ctx, string name, MpvFormat format, out double data);
 
+    [LibraryImport(Lib, EntryPoint = "mpv_get_property", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int GetProperty(IntPtr ctx, string name, MpvFormat format, out long data);
+
+    [LibraryImport(Lib, EntryPoint = "mpv_get_property_string", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial IntPtr GetPropertyString(IntPtr ctx, string name);
+
+    [LibraryImport(Lib, EntryPoint = "mpv_free")]
+    public static partial void Free(IntPtr data);
+
     [LibraryImport(Lib, EntryPoint = "mpv_command")]
     public static partial int Command(IntPtr ctx, IntPtr args);
 

@@ -73,6 +73,10 @@ Download **`YouTubeMusicNative-<version>-setup.exe`** from the
   create a playlist you choose YouTube Music or this PC.
 - Your YouTube playlists are cached, so after signing out (or while YouTube can't be reached) they stay listed and
   playable, tagged *Cached*. **Settings → Clear cache** removes them.
+- **Lossless addons**: paste the https:// address of a BitChord / ReChord style addon (one serving a
+  `manifest.json`) under *Account & settings → Lossless addons*. Songs still default to **OPUS** from YouTube and
+  are upgraded to **FLAC** automatically when the addon has a match; a badge in the player shows what is actually
+  playing (OPUS or FLAC with bit depth / sample rate).
 - Picks up where you left off: the last queue, song and position come back on launch
 - Media keys and the Windows media overlay, tray icon, close to tray
 - Shortcuts: `Space` play/pause, `Ctrl+←/→` previous/next, `Ctrl+F` search, `Ctrl+L` queue, `Alt+←` back,
@@ -88,6 +92,60 @@ Click the settings (gear) button in the title bar and pick a way to sign in:
 - **Paste a cookie or import cookies.txt**, for advanced users.
 
 Cookies are stored encrypted (DPAPI, your Windows account only) in `%LocalAppData%\YouTubeMusicNative`.
+
+### Lossless addons
+
+Songs default to **OPUS** from YouTube. You don't pick a quality: add an addon once (*Account & settings →
+Lossless addons*) and the app asks it for every song, upgrading playback to lossless **FLAC** automatically when
+it has a match, and falling back to OPUS when it doesn't. The addon's own manifest decides the quality (for
+example `quality=lossless`), so the addon does the work.
+
+**Adding an addon** requires an `https://` URL (a bare host like `example.com` becomes `https://example.com`;
+`http://` is upgraded, and a pasted `…/manifest.json` is trimmed back to its folder). Adding only succeeds when
+the URL answers `GET <base>/manifest.json` with an id, a name, `search` and `stream` in `resources` — the same
+addon protocol as BitChord / ReChord, for example a
+[lossless-extension](https://github.com/EchoMusicApp/lossless-extension) deployment:
+
+```json
+{
+  "id": "com.echomusic.lossless",
+  "name": "Lossless",
+  "version": "1.0.0",
+  "resources": ["search", "stream"],
+  "allowDownloads": 0,
+  "settings": [
+    {
+      "key": "quality",
+      "type": "select",
+      "default": "lossless",
+      "options": [
+        { "label": "Lossless", "value": "lossless" },
+        { "label": "High", "value": "high" },
+        { "label": "Low", "value": "low" }
+      ]
+    }
+  ]
+}
+```
+
+How the app resolves a song:
+
+1. `GET <base>/search?q=<title artist>&<manifest settings defaults>` → picks the best title / artist / duration
+   match from `tracks`.
+2. `GET <base>/stream/<id>?<manifest settings defaults>` (or a track's `streamURL`) → plays the returned `url`
+   directly with mpv, skipping yt-dlp.
+3. Any failure or no match falls back to OPUS from YouTube without interrupting playback.
+
+The manifest's `settings` defaults (e.g. `quality=lossless`) are sent as query parameters on both requests, so
+the addon chooses the lossless tier/quality itself. Multiple addons can be added, switched on/off or removed;
+enabled ones are tried in order. Their base URLs and last manifests are saved, and the Reload button re-reads
+`manifest.json` for each one. Each addon row shows the name with the lossless depth it advertises (e.g.
+*Lossless (FLAC up to 24-bit)*, from the manifest quality labels), **Allow Downloads** / **No Downloads** from
+`allowDownloads`, and its base URL.
+
+In the player, the badge next to the song (bottom bar, mini player and Now Playing view) shows what is really
+playing: a neutral **OPUS** pill (default from YouTube, or when no addon matched) or a green **FLAC 16-bit ·
+44.1 kHz** / gold **FLAC 24-bit · 96 kHz** pill. Hover it to see the addon that supplied the stream.
 
 ## Keeping it light
 

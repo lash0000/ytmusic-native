@@ -91,6 +91,7 @@
                     <TextBlock v:ArtistLinks.Track="{Binding Playback.NowPlaying}" Style="{StaticResource Sub}" FontSize="16"
                                Foreground="#D9FFFFFF" TextAlignment="Center" Margin="0,6,0,0"/>
                     <TextBlock v:ArtistLinks.Album="{Binding Playback.NowPlaying}" Style="{StaticResource Sub}" TextAlignment="Center" Margin="0,4,0,0"/>
+                    <v:AudioFormatBadge HorizontalAlignment="Center" Margin="0,10,0,0"/>
                 </StackPanel>
             </Grid>
 

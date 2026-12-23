@@ -159,8 +159,11 @@
                     <StackPanel v:Motion.AnimateOnChange="{Binding Playback.NowPlaying}">
                         <TextBlock Text="{Binding Playback.NowPlaying.Title, TargetNullValue='Nothing playing', FallbackValue='Nothing playing'}"
                                    Style="{StaticResource Title}" FontSize="15" FontWeight="Bold"/>
-                        <TextBlock v:ArtistLinks.Track="{Binding Playback.NowPlaying}" Style="{StaticResource Sub}" FontSize="12" Margin="0,3,0,0"
-                                   Foreground="#BFFFFFFF"/>
+                        <DockPanel Margin="0,3,0,0">
+                            <v:AudioFormatBadge DockPanel.Dock="Right" ShowDetail="False" Margin="10,0,4,0"/>
+                            <TextBlock v:ArtistLinks.Track="{Binding Playback.NowPlaying}" Style="{StaticResource Sub}" FontSize="12"
+                                       Foreground="#BFFFFFFF" VerticalAlignment="Center"/>
+                        </DockPanel>
                     </StackPanel>
                 </DockPanel>
 

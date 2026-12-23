@@ -301,6 +301,115 @@
                     </StackPanel>
                 </Border>
             </StackPanel>
+
+            <!-- ============================================================ Lossless addons (app-wide; add a manifest.json addon by URL) -->
+            <StackPanel Margin="0,40,0,0" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=v:ShellView}}">
+                <TextBlock Text="Lossless addons" Style="{StaticResource H2}" Margin="0,0,0,4"/>
+                <TextBlock Text="Songs play as OPUS from YouTube by default. Add the https:// address of an addon that serves a manifest.json (with search and stream): the app asks it for every song and upgrades playback to lossless FLAC automatically when it has a match. The badge in the player shows whether OPUS or FLAC is playing."
+                           Style="{StaticResource Sub}" TextWrapping="Wrap" TextTrimming="None" Margin="0,0,0,16"/>
+                <Border Background="{StaticResource Elevated}" CornerRadius="8" Padding="24,18">
+                    <StackPanel>
+                        <!-- Add addon by URL: manifest.json is required -->
+                        <TextBlock Text="Add addon" FontWeight="SemiBold" FontSize="14"/>
+                        <TextBlock Text="Paste the addon's address. A bare host like example.com becomes https://example.com, and the addon must answer /manifest.json with &quot;search&quot; and &quot;stream&quot; in resources."
+                                   Style="{StaticResource Sub}" TextWrapping="Wrap" TextTrimming="None" Margin="0,3,0,10"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox Style="{StaticResource InputBox}" Text="{Binding AddonUrl, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Addon URL (https://) that serves /manifest.json">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Enter" Command="{Binding AddAddonCommand}"/>
+                                </TextBox.InputBindings>
+                            </TextBox>
+                            <Button Grid.Column="1" Style="{StaticResource AccentPill}" Content="Add addon" Margin="10,0,0,0" Padding="18,9"
+                                    Command="{Binding AddAddonCommand}"
+                                    IsEnabled="{Binding IsAddingAddon, Converter={StaticResource Not}}"/>
+                        </Grid>
+
+                        <Border Height="1" Background="#1AFFFFFF" Margin="0,18,0,0"/>
+
+                        <!-- Addon list -->
+                        <DockPanel Margin="0,14,0,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE72C;" FontSize="13"
+                                    ToolTip="Reload manifests from every addon" Command="{Binding ReloadAddonsCommand}"/>
+                            <StackPanel Margin="0,0,24,0">
+                                <TextBlock Text="Addons" FontWeight="SemiBold" FontSize="14"/>
+                                <TextBlock Text="Enabled addons are asked first for each song; their manifest decides the lossless quality. Switch one off to play from YouTube only."
+                                           Style="{StaticResource Sub}" TextWrapping="Wrap" TextTrimming="None" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <ItemsControl ItemsSource="{Binding Addons.Items}" Margin="0,12,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="#14FFFFFF" CornerRadius="6" Padding="14,10" Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,16,0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding VersionText}" Style="{StaticResource Sub}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                               Visibility="{Binding VersionText, Converter={StaticResource Vis}}"/>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding Description}" Style="{StaticResource Sub}" FontSize="12" TextWrapping="Wrap" TextTrimming="None" Margin="0,3,0,0"
+                                                           Visibility="{Binding Description, Converter={StaticResource Vis}}"/>
+                                                <TextBlock Text="{Binding Error}" Style="{StaticResource Sub}" FontSize="12" Foreground="#FF6B81" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"
+                                                           Visibility="{Binding Error, Converter={StaticResource Vis}}"/>
+                                                <TextBlock Text="{Binding DownloadsText}" FontSize="12" Margin="0,4,0,0">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{StaticResource TextDim}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding AllowDownloads}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#58E08A"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Url}" FontSize="11" Foreground="{StaticResource TextFaint}"
+                                                           TextWrapping="Wrap" TextTrimming="None" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                            <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                          IsChecked="{Binding IsEnabled}" ToolTip="Use this addon to upgrade songs to lossless"/>
+                                            <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE74D;" FontSize="13" ToolTip="Remove addon"
+                                                    Command="{Binding DataContext.RemoveAddonCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,2"
+                                   Text="No addons yet. Paste an addon's https:// address above — for example a lossless-extension deployment that serves manifest.json."
+                                   Visibility="{Binding Addons.Items.Count, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
+
+                        <!-- Recommendation: make your own addon -->
+                        <Border Height="1" Background="#1AFFFFFF" Margin="0,18,0,0"/>
+                        <StackPanel Margin="0,14,0,2">
+                            <TextBlock Text="Recommendation" FontWeight="SemiBold" FontSize="14"/>
+                            <TextBlock Text="Wanna create your own addon for this app?" Style="{StaticResource Sub}" FontSize="12" Margin="0,3,0,0"/>
+                            <TextBlock FontSize="13" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{StaticResource TextDim}">
+                                <Hyperlink Command="{Binding OpenAddonGuideCommand}" Foreground="{StaticResource AccentHover}"
+                                           TextDecorations="Underline" Cursor="Hand"
+                                           ToolTip="Open the lossless-extension repository on GitHub">
+                                    <Run Text="https://github.com/EchoMusicApp/lossless-extension"/>
+                                </Hyperlink>
+                            </TextBlock>
+                            <TextBlock Style="{StaticResource Sub}" FontSize="12" TextWrapping="Wrap" TextTrimming="None" Margin="0,6,0,0"
+                                       Text="Please refer to this GitHub repository and we suggest to read the README instruction and we suggest to make your own deployment directly to Cloudflare for you to enjoy!"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

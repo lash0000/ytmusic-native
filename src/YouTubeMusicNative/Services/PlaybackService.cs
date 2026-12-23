@@ -34,6 +34,20 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
     private sealed record PendingSeek(double Target, long Deadline);
     private volatile PendingSeek? _pendingSeek; // written on the UI thread, read on the mpv event thread
 
+    /// <summary>Where the current audio is coming from: YouTube (OPUS) or a lossless addon (FLAC).</summary>
+    private sealed record SourceContext(
+        bool FromAddon, string? AddonName, string ExpectedCodec, int? BitDepth, int? SampleRate, bool Fallback);
+
+    private SourceContext? _sourceContext;
+    private MpvAudioInfo? _mpvAudio; // last thing mpv reported for the current file
+    private CancellationTokenSource? _resolveCts;
+    private bool _resolving;
+    private bool _pausedDuringResolve;
+    private double _resolveStartAt;
+    private int _startVersion;
+
+    public AddonService Addons { get; }
+
     public QueueService Queue { get; } = new();
 
     [ObservableProperty] private Track? _nowPlaying;
@@ -44,6 +58,9 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
     [ObservableProperty] private double _volume;
     [ObservableProperty] private bool _autoplay;
     [ObservableProperty] private string? _statusMessage;
+
+    /// <summary>The OPUS / FLAC badge: what is actually playing (null when nothing is loaded).</summary>
+    [ObservableProperty] private AudioFormatInfo? _audioFormat;
 
     /// <summary>Dark tint taken from the current track's art; drives the now-playing backgrounds.</summary>
     [ObservableProperty] private System.Windows.Media.Color _artColor = Services.ArtColor.Fallback;
@@ -69,6 +86,7 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
         _api = api;
         _store = store;
         _ui = Dispatcher.CurrentDispatcher;
+        Addons = new AddonService(store);
         _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
         _statusTimer.Tick += (_, _) => { StatusMessage = null; _statusTimer.Stop(); };
         // Snapshot the session now and then while playing, so even a crash or power loss resumes close by.
@@ -116,6 +134,12 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
             TimelineReset?.Invoke();
         });
         _mpv.TrackEnded += error => _ui.BeginInvoke(() => OnTrackEnded(error));
+        _mpv.AudioInfoChanged += info => _ui.BeginInvoke(() =>
+        {
+            if (_stopped) return;
+            _mpvAudio = info;
+            ApplyAudioFormat();
+        });
         // A cover that failed to download is asked for again (see ThumbnailConverter).
         ThumbnailConverter.RetryRequested += () =>
         {
@@ -167,6 +191,12 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
 
     public void TogglePause()
     {
+        if (_resolving)
+        {
+            _pausedDuringResolve = !_pausedDuringResolve;
+            IsPaused = _pausedDuringResolve;
+            return;
+        }
         if (NowPlaying is null || _stopped)
             Start(Queue.Current, _resumeAt ?? 0);
         else
@@ -175,15 +205,40 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
 
     public void Play()
     {
+        if (_resolving)
+        {
+            _pausedDuringResolve = false;
+            IsPaused = false;
+            return;
+        }
         if (NowPlaying is null || _stopped) Start(Queue.Current, _resumeAt ?? 0);
         else _mpv.SetPaused(false);
     }
 
-    public void Pause() => _mpv.SetPaused(true);
+    public void Pause()
+    {
+        if (_resolving)
+        {
+            _pausedDuringResolve = true;
+            IsPaused = true;
+            return;
+        }
+        _mpv.SetPaused(true);
+    }
 
     public void Seek(double seconds)
     {
         if (NowPlaying is null) return;
+        if (_resolving)
+        {
+            // The lossless URL is still being looked up: remember the start point for when it opens.
+            if (Duration > 0) seconds = Math.Min(seconds, Duration - 0.5);
+            seconds = Math.Max(0, seconds);
+            _resolveStartAt = seconds;
+            Position = seconds;
+            _lastPostedPosition = seconds;
+            return;
+        }
         if (_stopped)
         {
             // Restored but not started yet: move the resume point; Play starts from there.
@@ -235,7 +290,16 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
         _stopped = false;
         _resumeAt = null;
         _pendingSeek = null;
-        IsPaused = false; // PlayVideo unpauses; mpv confirms via its pause property
+        _startVersion++;
+        _resolveCts?.Cancel();
+        _resolveCts?.Dispose();
+        _resolveCts = null;
+        _resolving = false;
+        _pausedDuringResolve = false;
+        _mpvAudio = null;
+        _sourceContext = null;
+        AudioFormat = null;
+        IsPaused = false; // PlayVideo / PlayUrl unpauses; mpv confirms via its pause property
         NowPlaying = track;
         Position = startAt;
         // Show the listed length straight away; mpv replaces it with the exact one once the stream opens.
@@ -243,11 +307,168 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
         _lastPostedPosition = -1;
         IsBuffering = true;
         _lastYtdlError = null;
-        _mpv.PlayVideo(track.VideoId, startAt);
+
+        if (Addons.HasEnabledAddons)
+        {
+            // Default is OPUS from YouTube; ask the enabled addons first and upgrade to lossless behind the scenes.
+            _resolving = true;
+            _resolveStartAt = startAt;
+            var cts = new CancellationTokenSource();
+            _resolveCts = cts;
+            if (startAt > 1)
+                _pendingSeek = new PendingSeek(startAt, Environment.TickCount64 + 15000);
+            _mpv.Stop();
+            _ = ResolveAndPlayAsync(track, cts, _startVersion);
+        }
+        else
+        {
+            PlayFromYouTube(track, startAt, fallback: false);
+        }
+
         TimelineReset?.Invoke();
         _ = ExtendWithRadioAsync();
         SaveSession();
         _ = WaitIfOfflineAsync(track, startAt);
+    }
+
+    private void PlayFromYouTube(Track track, double startAt, bool fallback)
+    {
+        _sourceContext = new SourceContext(false, null, "opus", null, null, fallback);
+        ApplyAudioFormat();
+        _mpv.PlayVideo(track.VideoId, startAt);
+    }
+
+    private async Task ResolveAndPlayAsync(Track track, CancellationTokenSource cts, int version)
+    {
+        AddonStreamResult? stream;
+        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cts.Token))
+        {
+            // One search + one stream request; long enough for a slow addon, short enough to fall back quickly.
+            timeout.CancelAfter(TimeSpan.FromSeconds(14));
+            try
+            {
+                stream = await Addons.ResolveAsync(track, timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                stream = null;
+            }
+            catch (Exception ex)
+            {
+                WriteLog("lossless addon: " + ex.Message);
+                stream = null;
+            }
+        }
+
+        _ = _ui.BeginInvoke(() =>
+        {
+            if (version != _startVersion || cts.IsCancellationRequested || !ReferenceEquals(track, NowPlaying)) return;
+            _resolving = false;
+            if (ReferenceEquals(_resolveCts, cts)) _resolveCts = null;
+            cts.Dispose();
+
+            var at = _resolveStartAt;
+            if (stream is not null)
+            {
+                _sourceContext = new SourceContext(true, stream.AddonName, stream.Format ?? "flac",
+                    stream.BitDepth, stream.SampleRate, false);
+                ApplyAudioFormat();
+                _mpv.PlayUrl(stream.Url, at, stream.Headers);
+            }
+            else
+            {
+                _sourceContext = new SourceContext(false, null, "opus", null, null, true);
+                ApplyAudioFormat();
+                ShowStatus("No lossless source found — playing OPUS from YouTube");
+                _mpv.PlayVideo(track.VideoId, at);
+            }
+
+            if (_pausedDuringResolve)
+            {
+                _pausedDuringResolve = false;
+                IsPaused = true;
+                _mpv.SetPaused(true);
+            }
+            TimelineReset?.Invoke();
+        });
+    }
+
+    /// <summary>Rebuilds the OPUS / FLAC badge from the addon that answered and what mpv is really decoding.</summary>
+    private void ApplyAudioFormat()
+    {
+        if (_sourceContext is not { } source)
+        {
+            AudioFormat = null;
+            return;
+        }
+
+        var actual = string.IsNullOrWhiteSpace(_mpvAudio?.Codec) ? source.ExpectedCodec : _mpvAudio!.Codec!;
+        var (codec, lossless) = NormalizeCodec(actual);
+        int? bitDepth = null;
+        int? sampleRate = null;
+
+        if (lossless)
+        {
+            bitDepth = source.BitDepth ?? BitDepthFromSampleFormat(_mpvAudio?.SampleFormat);
+            sampleRate = _mpvAudio?.SampleRate is > 0 ? _mpvAudio.SampleRate : source.SampleRate;
+        }
+        else if (_mpvAudio?.SampleRate is > 0)
+        {
+            sampleRate = _mpvAudio.SampleRate;
+        }
+
+        var hiRes = lossless && ((bitDepth ?? 0) >= 24 || (sampleRate ?? 0) > 48000);
+        var specs = new List<string>(2);
+        if (lossless)
+        {
+            if (bitDepth is > 0) specs.Add($"{bitDepth}-bit");
+            if (sampleRate is > 0) specs.Add(FormatHz(sampleRate));
+        }
+        var shortDetail = specs.Count > 0 ? string.Join(" · ", specs) : null;
+        string detail;
+        if (lossless)
+        {
+            detail = specs.Count > 0 ? $"{codec} · {string.Join(" · ", specs)} — Lossless" : $"{codec} — Lossless";
+            if (!string.IsNullOrWhiteSpace(source.AddonName)) detail += $" · {source.AddonName}";
+        }
+        else
+        {
+            var rate = sampleRate is > 0 ? " · " + FormatHz(sampleRate) : "";
+            detail = source.Fallback
+                ? $"{codec}{rate} — no addon found a lossless stream for this song"
+                : $"{codec}{rate} — lossy audio from YouTube";
+        }
+
+        AudioFormat = new AudioFormatInfo(codec, shortDetail, detail, lossless, hiRes);
+    }
+
+    private static (string Codec, bool Lossless) NormalizeCodec(string raw)
+    {
+        var key = raw.Trim().ToLowerInvariant();
+        if (key.StartsWith("flac", StringComparison.Ordinal)) return ("FLAC", true);
+        if (key.StartsWith("alac", StringComparison.Ordinal)) return ("ALAC", true);
+        if (key.StartsWith("pcm", StringComparison.Ordinal) || key.StartsWith("wav", StringComparison.Ordinal)) return ("PCM", true);
+        if (key.StartsWith("opus", StringComparison.Ordinal)) return ("OPUS", false);
+        if (key.StartsWith("vorbis", StringComparison.Ordinal) || key.StartsWith("ogg", StringComparison.Ordinal)) return ("VORBIS", false);
+        if (key.StartsWith("aac", StringComparison.Ordinal)) return ("AAC", false);
+        if (key.StartsWith("mp3", StringComparison.Ordinal)) return ("MP3", false);
+        return key.Length == 0 ? ("OPUS", false) : (raw.Trim().ToUpperInvariant(), false);
+    }
+
+    private static int? BitDepthFromSampleFormat(string? format) => format?.Trim().ToLowerInvariant() switch
+    {
+        "s16" or "s16p" => 16,
+        // Decoders hand 24-bit FLAC to the audio chain as 32-bit integers.
+        "s32" or "s32p" => 24,
+        "s64" or "s64p" => 32,
+        _ => null,
+    };
+
+    private static string FormatHz(int? hz)
+    {
+        if (hz is not > 0) return "";
+        var value = hz.Value;
+        return value % 1000 == 0 ? $"{value / 1000} kHz" : $"{value / 1000.0:0.#} kHz";
     }
 
     /// <summary>
@@ -311,6 +532,8 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
         // Pause mpv too: it starts unpaused, and its first pause report would otherwise flip the button to "playing".
         _mpv.SetPaused(true);
         IsPaused = true;
+        AudioFormat = null;
+        _sourceContext = null;
         NowPlaying = track;
         Duration = ParseDuration(track.Duration);
         // A track saved in its last seconds would end immediately; start it over instead.
@@ -377,6 +600,9 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
         _stopped = true;
         _mpv.SetPaused(true);
         Position = 0;
+        AudioFormat = null;
+        _sourceContext = null;
+        _mpvAudio = null;
     }
 
     /// <summary>When autoplay is on and the queue is nearly empty, append radio tracks seeded from the last queued song.</summary>
@@ -424,6 +650,8 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
     public void Dispose()
     {
         _sessionTimer.Stop();
+        _resolveCts?.Cancel();
+        _resolveCts?.Dispose();
         _mpv.Dispose();
     }
 }

@@ -49,6 +49,9 @@ public sealed class AppSettings
     /// <summary>The version that ran last time; a newer one starting up shows "Updated to …".</summary>
     public string? LastRunVersion { get; set; }
     public DateTime LastYtdlpUpdate { get; set; }
+
+    /// <summary>Lossless addons the user added by URL in Account &amp; settings (each serves a manifest.json).</summary>
+    public List<AddonRecord> Addons { get; set; } = [];
 }
 
 /// <summary>What was playing when the app last closed, so it can pick up where it left off.</summary>

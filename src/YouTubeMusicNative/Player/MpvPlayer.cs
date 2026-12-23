@@ -5,6 +5,9 @@ using System.Text;
 
 namespace YouTubeMusicNative.Player;
 
+/// <summary>What mpv's audio decoder is producing right now: codec name, sample rate (Hz) and sample format (s16, s32, float…).</summary>
+public sealed record MpvAudioInfo(string? Codec, int? SampleRate, string? SampleFormat);
+
 /// <summary>
 /// Audio-only libmpv wrapper. Stream URLs are resolved by mpv's built-in ytdl hook (yt-dlp).
 /// All events are raised on the mpv event thread; subscribers must marshal to the UI thread.
@@ -12,10 +15,15 @@ namespace YouTubeMusicNative.Player;
 public sealed class MpvPlayer : IDisposable
 {
     private const ulong ObsTimePos = 1, ObsDuration = 2, ObsPause = 3, ObsVolume = 4, ObsBuffering = 5;
+    private const ulong ObsAudioCodec = 6, ObsAudioSampleRate = 7, ObsAudioSampleFormat = 8;
 
     private readonly IntPtr _ctx;
     private readonly Thread _eventThread;
     private volatile bool _disposed;
+    private string? _audioCodec;
+    private int? _audioSampleRate;
+    private string? _audioSampleFormat;
+    private MpvAudioInfo? _lastAudioInfo;
 
     public event Action<double>? PositionChanged;
     public event Action<double>? DurationChanged;
@@ -26,6 +34,8 @@ public sealed class MpvPlayer : IDisposable
     /// <summary>Raised when a track ends on its own (EOF) or fails; not raised when replaced or stopped.</summary>
     public event Action<bool /*error*/>? TrackEnded;
     public event Action<string>? Log;
+    /// <summary>What the audio decoder is actually producing (codec, sample rate, sample format). Event thread.</summary>
+    public event Action<MpvAudioInfo>? AudioInfoChanged;
 
     public MpvPlayer(string ytdlpPath)
     {
@@ -63,6 +73,10 @@ public sealed class MpvPlayer : IDisposable
         MpvNative.ObserveProperty(_ctx, ObsPause, "pause", MpvFormat.Flag);
         MpvNative.ObserveProperty(_ctx, ObsVolume, "volume", MpvFormat.Double);
         MpvNative.ObserveProperty(_ctx, ObsBuffering, "paused-for-cache", MpvFormat.Flag);
+        // The codec badge: what is really decoding, not what we asked for.
+        MpvNative.ObserveProperty(_ctx, ObsAudioCodec, "audio-codec-name", MpvFormat.String);
+        MpvNative.ObserveProperty(_ctx, ObsAudioSampleRate, "audio-params/samplerate", MpvFormat.Int64);
+        MpvNative.ObserveProperty(_ctx, ObsAudioSampleFormat, "audio-params/format", MpvFormat.String);
 
         _eventThread = new Thread(EventLoop) { IsBackground = true, Name = "mpv-events" };
         _eventThread.Start();
@@ -80,13 +94,41 @@ public sealed class MpvPlayer : IDisposable
     }
 
     /// <param name="startAt">Seconds to start from (resuming); 0 = the beginning.</param>
-    public void PlayVideo(string videoId, double startAt = 0)
+    public void PlayVideo(string videoId, double startAt = 0) =>
+        PlayUrl("https://music.youtube.com/watch?v=" + videoId, startAt, null, viaYtdl: true);
+
+    /// <summary>Plays any URL or local file directly. <paramref name="viaYtdl"/> lets mpv's yt-dlp hook resolve YouTube links.</summary>
+    public void PlayUrl(string url, double startAt = 0, IReadOnlyDictionary<string, string>? headers = null, bool viaYtdl = false)
     {
         // "start" applies to every later file too, so always set it (to "none" when not resuming).
         MpvNative.SetPropertyString(_ctx, "start",
             startAt > 0 ? startAt.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) : "none");
-        Command("loadfile", "https://music.youtube.com/watch?v=" + videoId, "replace");
+        // A direct FLAC/stream URL from an addon is not a yt-dlp site: skip the extractor round trip.
+        SetRuntimeOption("ytdl", viaYtdl ? "yes" : "no");
+        SetRuntimeOption("http-header-fields", FormatHeaders(headers));
+        Command("loadfile", url, "replace");
         SetPaused(false);
+    }
+
+    /// <summary>Sets an option through the property API, falling back to "options/…" for options not exposed as properties.</summary>
+    private void SetRuntimeOption(string name, string value)
+    {
+        if (MpvNative.SetPropertyString(_ctx, name, value) != 0)
+            MpvNative.SetPropertyString(_ctx, "options/" + name, value);
+    }
+
+    private static string FormatHeaders(IReadOnlyDictionary<string, string>? headers)
+    {
+        if (headers is null || headers.Count == 0) return "";
+        var parts = new List<string>(headers.Count);
+        foreach (var (name, value) in headers)
+        {
+            var cleanName = name.Replace("\r", "").Replace("\n", "").Trim();
+            var cleanValue = value.Replace("\r", "").Replace("\n", "").Trim();
+            if (cleanName.Length == 0 || cleanValue.Length == 0) continue;
+            parts.Add(Quote($"{cleanName}: {cleanValue}"));
+        }
+        return string.Join(",", parts);
     }
 
     public void Stop() => Command("stop");
@@ -135,7 +177,11 @@ public sealed class MpvPlayer : IDisposable
                         OnPropertyChange(ev);
                         break;
                     case MpvEventId.FileLoaded:
+                        ReadAudioParams();
                         FileLoaded?.Invoke();
+                        break;
+                    case MpvEventId.AudioReconfig:
+                        ReadAudioParams();
                         break;
                     case MpvEventId.EndFile:
                         var end = Marshal.PtrToStructure<MpvEventEndFile>(ev.Data);
@@ -184,7 +230,58 @@ public sealed class MpvPlayer : IDisposable
             case ObsBuffering:
                 BufferingChanged?.Invoke(has && Marshal.ReadInt32(prop.Data) != 0);
                 break;
+            case ObsAudioCodec:
+                _audioCodec = has ? ReadEventString(prop.Data) : null;
+                RaiseAudioInfo();
+                break;
+            case ObsAudioSampleRate:
+                _audioSampleRate = has ? (int)Math.Min(int.MaxValue, Marshal.ReadInt64(prop.Data)) : null;
+                RaiseAudioInfo();
+                break;
+            case ObsAudioSampleFormat:
+                _audioSampleFormat = has ? ReadEventString(prop.Data) : null;
+                RaiseAudioInfo();
+                break;
         }
+    }
+
+    /// <summary>
+    /// A string property event's data points at a char* (the pointer to the string), not at the characters,
+    /// so the pointer has to be dereferenced before reading it.
+    /// </summary>
+    private static string? ReadEventString(IntPtr data)
+    {
+        if (data == IntPtr.Zero) return null;
+        var text = Marshal.ReadIntPtr(data);
+        return text == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(text);
+    }
+
+    private void RaiseAudioInfo()
+    {
+        var info = new MpvAudioInfo(_audioCodec, _audioSampleRate, _audioSampleFormat);
+        if (info == _lastAudioInfo) return;
+        _lastAudioInfo = info;
+        AudioInfoChanged?.Invoke(info);
+    }
+
+    /// <summary>Event thread: re-reads the decoder's codec and audio params when a file starts or the audio chain reconfigures.</summary>
+    private void ReadAudioParams()
+    {
+        var codecPtr = MpvNative.GetPropertyString(_ctx, "audio-codec-name");
+        if (codecPtr != IntPtr.Zero)
+        {
+            try { _audioCodec = Marshal.PtrToStringUTF8(codecPtr); }
+            finally { MpvNative.Free(codecPtr); }
+        }
+        if (MpvNative.GetProperty(_ctx, "audio-params/samplerate", MpvFormat.Int64, out long rate) == 0 && rate > 0)
+            _audioSampleRate = (int)Math.Min(int.MaxValue, rate);
+        var formatPtr = MpvNative.GetPropertyString(_ctx, "audio-params/format");
+        if (formatPtr != IntPtr.Zero)
+        {
+            try { _audioSampleFormat = Marshal.PtrToStringUTF8(formatPtr); }
+            finally { MpvNative.Free(formatPtr); }
+        }
+        RaiseAudioInfo();
     }
 
     private static double ReadDouble(IntPtr p) => BitConverter.Int64BitsToDouble(Marshal.ReadInt64(p));

@@ -86,6 +86,89 @@ public sealed partial class MainViewModel : ObservableObject
         Playback.ShowStatus("Fully applies the next time the app starts");
     }
 
+    // ---- lossless addons (settings) -----------------------------------------------------------
+
+    public AddonService Addons => Playback.Addons;
+
+    /// <summary>What the user typed in "Add addon": a https:// URL, or a bare host such as example.com.</summary>
+    [ObservableProperty] private string _addonUrl = "";
+
+    [ObservableProperty] private bool _isAddingAddon;
+
+    /// <summary>Fetches the addon's /manifest.json (https), validates search + stream, and stores the addon.</summary>
+    [RelayCommand]
+    private async Task AddAddon()
+    {
+        if (IsAddingAddon) return;
+        if (string.IsNullOrWhiteSpace(AddonUrl))
+        {
+            Playback.ShowStatus("Enter an addon URL, for example https://example.com");
+            return;
+        }
+        IsAddingAddon = true;
+        Playback.ShowStatus("Checking " + AddonUrl.Trim() + " for manifest.json…");
+        try
+        {
+            var addon = await Playback.Addons.AddAsync(AddonUrl);
+            AddonUrl = "";
+            Playback.ShowStatus($"{addon.Name} added — songs now upgrade to lossless automatically when it has a match");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or HttpRequestException or TaskCanceledException or UnauthorizedAccessException)
+        {
+            Playback.ShowStatus(ex.Message);
+        }
+        finally
+        {
+            IsAddingAddon = false;
+        }
+    }
+
+    [RelayCommand]
+    private void RemoveAddon(AddonInfo? addon)
+    {
+        if (addon is null) return;
+        Playback.Addons.Remove(addon);
+        Playback.ShowStatus($"Removed {addon.Name}");
+    }
+
+    /// <summary>The recommendation link in the addons section: how to make and deploy your own addon.</summary>
+    [RelayCommand]
+    private void OpenAddonGuide()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/EchoMusicApp/lossless-extension")
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+        {
+            Playback.ShowStatus("Couldn't open the browser: " + ex.Message);
+        }
+    }
+
+    /// <summary>Re-reads every addon's manifest.json (name, version, settings defaults).</summary>
+    [RelayCommand]
+    private async Task ReloadAddons()
+    {
+        if (Addons.Items.Count == 0)
+        {
+            Playback.ShowStatus("No addons to reload");
+            return;
+        }
+        Playback.ShowStatus("Refreshing addon manifests…");
+        try
+        {
+            int failed = await Playback.Addons.RefreshAsync();
+            Playback.ShowStatus(failed == 0 ? "Addon manifests refreshed" : $"{failed} addon(s) could not be reached — see their errors below");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or HttpRequestException or TaskCanceledException)
+        {
+            Playback.ShowStatus(ex.Message);
+        }
+    }
+
     public bool ResumePlaybackOnStart
     {
         get => _store.Settings.ResumePlaybackOnStart;
@@ -185,6 +268,21 @@ public sealed partial class MainViewModel : ObservableObject
         _ = Library.EnsureLoadedAsync();
         _ = Login.LoadAccountAsync();
         _ = Actions.LoadLikesAsync();
+
+        // Addons saved before manifests carried quality/downloads details get their manifest refreshed once, quietly.
+        if (Addons.Items.Any(a => a.NeedsRefresh))
+        {
+            System.Windows.Application.Current?.Dispatcher.InvokeAsync(async () =>
+            {
+                try
+                {
+                    await Playback.Addons.RefreshAsync(markErrors: false);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or HttpRequestException or TaskCanceledException)
+                {
+                }
+            });
+        }
     }
 
     /// <summary>Back online: load again whatever failed while the connection was down.</summary>
