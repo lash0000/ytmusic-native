@@ -318,14 +318,14 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBox Style="{StaticResource PillInput}" Text="{Binding AddonUrl, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox Style="{StaticResource InputBox}" Text="{Binding AddonUrl, UpdateSourceTrigger=PropertyChanged}"
                                      ToolTip="Addon URL (https://) that serves /manifest.json">
                                 <TextBox.InputBindings>
                                     <KeyBinding Key="Enter" Command="{Binding AddAddonCommand}"/>
                                 </TextBox.InputBindings>
                             </TextBox>
-                            <Button Grid.Column="1" Style="{StaticResource AccentPill}" Content="Add addon" Margin="10,0,0,0" Padding="20,0"
-                                    Height="38" FontSize="13" Command="{Binding AddAddonCommand}"
+                            <Button Grid.Column="1" Style="{StaticResource AccentPill}" Content="Add addon" Margin="10,0,0,0" Padding="18,9"
+                                    Command="{Binding AddAddonCommand}"
                                     IsEnabled="{Binding IsAddingAddon, Converter={StaticResource Not}}"/>
                         </Grid>
 
