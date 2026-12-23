@@ -48,6 +48,16 @@ public sealed partial class AddToPlaylistDialog(
     public ObservableCollection<PlaylistOption> Playlists { get; } = [];
 
     [ObservableProperty] private bool _isEmpty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDuplicatePrompt))]
+    [NotifyPropertyChangedFor(nameof(DuplicateMessage))]
+    private PlaylistOption? _duplicatePlaylist;
+
+    public bool HasDuplicatePrompt => DuplicatePlaylist is not null;
+
+    public string DuplicateMessage => DuplicatePlaylist is { } p
+        ? $"\"{Track.Title}\" is already in {p.Title}. Add it again?"
+        : "";
 
     public async Task LoadAsync()
     {
@@ -62,7 +72,11 @@ public sealed partial class AddToPlaylistDialog(
         }
         foreach (var p in local.Playlists)
             Playlists.Add(new PlaylistOption(p.Id, p.Title, p.Tracks.Count == 1 ? "1 song" : $"{p.Tracks.Count} songs",
-                p.Tracks.FirstOrDefault()?.ThumbnailUrl) { IsLocal = true });
+                p.Tracks.FirstOrDefault()?.ThumbnailUrl)
+            {
+                IsLocal = true,
+                ContainsTrack = local.Contains(p.Id, Track.VideoId),
+            });
         IsEmpty = Playlists.Count == 0;
     }
 
@@ -70,15 +84,37 @@ public sealed partial class AddToPlaylistDialog(
     private async Task AddAsync(PlaylistOption? playlist)
     {
         if (playlist is null) return;
+        if (playlist.ContainsTrack)
+        {
+            DuplicatePlaylist = playlist;
+            return;
+        }
+        await AddCoreAsync(playlist, allowDuplicate: false);
+    }
+
+    [RelayCommand]
+    private void CancelDuplicate() => DuplicatePlaylist = null;
+
+    [RelayCommand]
+    private async Task ConfirmDuplicateAsync()
+    {
+        if (DuplicatePlaylist is not { } playlist) return;
+        await AddCoreAsync(playlist, allowDuplicate: true);
+    }
+
+    private async Task AddCoreAsync(PlaylistOption playlist, bool allowDuplicate)
+    {
+        DuplicatePlaylist = null;
         if (playlist.IsLocal)
         {
-            bool isNew = local.Add(playlist.PlaylistId, Track);
+            bool isNew = local.Add(playlist.PlaylistId, Track, allowDuplicate);
             added(isNew ? $"Added to {playlist.Title}" : $"Already in {playlist.Title}", playlist, isNew);
             Close();
             return;
         }
         bool wasAdded = false;
-        if (await TryAsync(async () => wasAdded = await api.AddToPlaylistAsync(playlist.PlaylistId, Track.VideoId)))
+        if (await TryAsync(async () => wasAdded = await api.AddToPlaylistAsync(
+                playlist.PlaylistId, Track.VideoId, allowDuplicate)))
         {
             added(wasAdded ? $"Added to {playlist.Title}" : $"Already in {playlist.Title}", playlist, wasAdded);
             Close();

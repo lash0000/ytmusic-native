@@ -227,8 +227,7 @@ public sealed class AddonService : ObservableObject
         if (!response.IsSuccessStatusCode)
             throw new InvalidDataException($"manifest.json request failed: HTTP {(int)response.StatusCode} {response.ReasonPhrase}");
 
-        await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        var bytes = await ReadLimitedAsync(stream, timeout.Token).ConfigureAwait(false);
+        var bytes = await BoundedHttp.ReadBytesAsync(response.Content, MaxResponseBytes, timeout.Token).ConfigureAwait(false);
         if (bytes.Length == 0) throw new InvalidDataException("manifest.json is empty");
 
         AddonManifest? manifest;
@@ -348,7 +347,7 @@ public sealed class AddonService : ObservableObject
                 throw;
             }
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or JsonException
-                                           or FormatException or UriFormatException or InvalidOperationException)
+                                           or FormatException or UriFormatException or InvalidOperationException or InvalidDataException)
             {
                 AppLog.Write($"addon {addon.Name}: {ex.Message}");
             }
@@ -485,23 +484,9 @@ public sealed class AddonService : ObservableObject
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException($"{uri.AbsolutePath} returned HTTP {(int)response.StatusCode} {response.ReasonPhrase}");
-        await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        var bytes = await ReadLimitedAsync(stream, timeout.Token).ConfigureAwait(false);
+        var bytes = await BoundedHttp.ReadBytesAsync(response.Content, MaxResponseBytes, timeout.Token).ConfigureAwait(false);
         if (bytes.Length == 0) throw new FormatException("Addon returned an empty response");
         return JsonDocument.Parse(bytes);
-    }
-
-    private static async Task<byte[]> ReadLimitedAsync(Stream stream, CancellationToken ct)
-    {
-        using var buffer = new MemoryStream();
-        var chunk = new byte[16384];
-        int read;
-        while ((read = await stream.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
-        {
-            if (buffer.Length + read > MaxResponseBytes) throw new FormatException("Addon response is too large");
-            buffer.Write(chunk, 0, read);
-        }
-        return buffer.ToArray();
     }
 
     // ---- search matching ------------------------------------------------------------------------------

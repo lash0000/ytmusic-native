@@ -69,9 +69,9 @@ public sealed class LibraryCache
     {
         try
         {
-            File.WriteAllText(_path, JsonSerializer.Serialize(_data));
+            AtomicFile.WriteAllText(_path, JsonSerializer.Serialize(_data));
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             AppLog.Write("couldn't save cache.json: " + ex.Message);
         }

@@ -724,8 +724,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="#3E3E3E" BorderThickness="1" CornerRadius="8"
-                                Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="#3E3E3E" BorderThickness="1" CornerRadius="8">
                             <ScrollViewer x:Name="PART_ContentHost"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -1402,6 +1401,7 @@
                                             <TextBlock Text="{Binding Title}" Style="{StaticResource Title}" FontWeight="Normal" FontSize="15"/>
                                             <DockPanel Margin="0,2,0,0">
                                                 <ContentControl DockPanel.Dock="Left" Style="{StaticResource TagBadge}" Content="{Binding Tag}"/>
+                                                <ContentControl DockPanel.Dock="Left" Style="{StaticResource TagBadge}" Content="{Binding DuplicateTag}"/>
                                                 <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Sub}"
                                                            Visibility="{Binding Subtitle, Converter={StaticResource Vis}}"/>
                                             </DockPanel>
@@ -1412,6 +1412,20 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
+
+                <Border Background="#22F5C451" CornerRadius="6" Padding="12,10" Margin="0,10,0,0"
+                        Visibility="{Binding HasDuplicatePrompt, Converter={StaticResource BoolVis}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding DuplicateMessage}" Style="{StaticResource Sub}" FontSize="13"
+                                   Foreground="White" TextWrapping="Wrap" TextTrimming="None"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                            <Button Style="{StaticResource OutlinePill}" Content="Cancel" Margin="0,0,8,0"
+                                    Command="{Binding CancelDuplicateCommand}"/>
+                            <Button Style="{StaticResource AccentPill}" Content="Add anyway"
+                                    Command="{Binding ConfirmDuplicateCommand}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
 
                 <StackPanel Orientation="Horizontal" Margin="8,12,0,4" Visibility="{Binding IsBusy, Converter={StaticResource BoolVis}}">
                     <v:Spinner Width="16" Height="16" Thickness="2"/>

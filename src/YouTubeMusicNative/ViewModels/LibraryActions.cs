@@ -169,7 +169,7 @@ public sealed partial class LibraryActions : ObservableObject
     private void AddToQueue(object? item)
     {
         if (AsTrack(item) is not { } track) return;
-        _playback.Queue.AddToEnd(track);
+        _playback.Queue.AddToQueue(track);
         _playback.ShowStatus($"Added \"{track.Title}\" to queue");
     }
 

@@ -181,6 +181,16 @@
             <!-- ============================================================ Settings (app-wide, not the account) -->
             <StackPanel Margin="0,40,0,0" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=v:ShellView}}">
                 <TextBlock Text="Settings" Style="{StaticResource H2}" Margin="0,0,0,16"/>
+                <Border Background="{StaticResource Elevated}" CornerRadius="8" Padding="20,14" Margin="0,0,0,12">
+                    <DockPanel>
+                        <v:AudioFormatBadge DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                        <StackPanel>
+                            <TextBlock Text="Audio fidelity" FontWeight="SemiBold" FontSize="14"/>
+                            <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" TextTrimming="None" Margin="0,3,0,0"
+                                       Text="{Binding Playback.AudioFormat.Detail, TargetNullValue='Nothing playing yet. Play a song to see its active audio path and quality.', FallbackValue='Nothing playing yet. Play a song to see its active audio path and quality.'}"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
                 <Border Background="{StaticResource Elevated}" CornerRadius="8" Padding="24,8">
                     <StackPanel>
                         <DockPanel Margin="0,14">
@@ -318,13 +328,28 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBox Style="{StaticResource InputBox}" Text="{Binding AddonUrl, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="Addon URL (https://) that serves /manifest.json">
+                            <TextBox x:Name="AddonUrlBox" Style="{StaticResource InputBox}" Padding="14,7"
+                                    VerticalContentAlignment="Center"
+                                    Text="{Binding AddonUrl, UpdateSourceTrigger=PropertyChanged}"
+                                    ToolTip="Addon URL (https://) that serves /manifest.json">
                                 <TextBox.InputBindings>
                                     <KeyBinding Key="Enter" Command="{Binding AddAddonCommand}"/>
                                 </TextBox.InputBindings>
                             </TextBox>
-                            <Button Grid.Column="1" Style="{StaticResource AccentPill}" Content="Add addon" Margin="10,0,0,0" Padding="18,9"
+                            <TextBlock Grid.Column="0" Text="https://example.com" Foreground="{StaticResource TextDim}"
+                                    VerticalAlignment="Center" Margin="15,0,0,0" IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=AddonUrlBox}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Button Grid.Column="1" Style="{StaticResource AccentPill}" Content="Add addon" Margin="10,0,0,0" Padding="20,7"
                                     Command="{Binding AddAddonCommand}"
                                     IsEnabled="{Binding IsAddingAddon, Converter={StaticResource Not}}"/>
                         </Grid>

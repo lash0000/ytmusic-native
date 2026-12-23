@@ -40,7 +40,7 @@ public sealed class PlaylistFile
                 .Select(t => t with { SetVideoId = null, SourcePlaylistId = null, SourcePlaylistTitle = null, Liked = null })
                 .ToList(),
         };
-        File.WriteAllText(path, JsonSerializer.Serialize(file, JsonOptions));
+        AtomicFile.WriteAllText(path, JsonSerializer.Serialize(file, JsonOptions));
     }
 
     /// <summary>Reads an exported playlist; throws <see cref="InvalidDataException"/> with a readable message if it isn't one.</summary>

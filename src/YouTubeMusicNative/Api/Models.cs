@@ -93,7 +93,12 @@ public sealed record PlaylistOption(string PlaylistId, string Title, string? Sub
 {
     /// <summary>A playlist on this PC (shown with a "Local" tag in the Add to playlist list).</summary>
     public bool IsLocal { get; init; }
+
+    /// <summary>True when the playlist already contains the song being added.</summary>
+    public bool ContainsTrack { get; init; }
+
     public string? Tag => IsLocal ? "Local" : null;
+    public string? DuplicateTag => ContainsTrack ? "Already added" : null;
 }
 
 public enum PlaylistPrivacy { Private, Unlisted, Public }

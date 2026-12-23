@@ -41,7 +41,7 @@ public sealed class LocalLibrary
         {
             if (File.Exists(_path)) _data = JsonSerializer.Deserialize<Data>(File.ReadAllText(_path)) ?? new();
         }
-        catch (Exception ex) when (ex is JsonException or IOException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             AppLog.Write("library.json unreadable: " + ex.Message);
         }
@@ -56,6 +56,10 @@ public sealed class LocalLibrary
     public IReadOnlyList<Track> Liked => _data.Liked;
 
     public bool IsLiked(string videoId) => _data.Liked.Any(t => t.VideoId == videoId);
+
+    /// <summary>Whether a local playlist (or the local liked songs) already has this song.</summary>
+    public bool Contains(string playlistId, string videoId) =>
+        (playlistId == LikedId ? _data.Liked : Find(playlistId)?.Tracks)?.Any(t => t.VideoId == videoId) == true;
 
     /// <summary>Likes or unlikes a song; returns whether it's liked now.</summary>
     public bool ToggleLike(Track track)
@@ -102,10 +106,11 @@ public sealed class LocalLibrary
         if (_data.Playlists.RemoveAll(p => p.Id == id) > 0) Save();
     }
 
-    /// <summary>Adds a song; false if it was already there.</summary>
-    public bool Add(string playlistId, Track track)
+    /// <summary>Adds a song; false if it was already there (unless <paramref name="allowDuplicate"/> is set).</summary>
+    public bool Add(string playlistId, Track track, bool allowDuplicate = false)
     {
-        if (Find(playlistId) is not { } playlist || playlist.Tracks.Any(t => t.VideoId == track.VideoId)) return false;
+        if (Find(playlistId) is not { } playlist) return false;
+        if (!allowDuplicate && playlist.Tracks.Any(t => t.VideoId == track.VideoId)) return false;
         playlist.Tracks.Add(Clean(track));
         Save();
         return true;
@@ -132,9 +137,9 @@ public sealed class LocalLibrary
     {
         try
         {
-            File.WriteAllText(_path, JsonSerializer.Serialize(_data, JsonOptions));
+            AtomicFile.WriteAllText(_path, JsonSerializer.Serialize(_data, JsonOptions));
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             AppLog.Write("couldn't save library.json: " + ex.Message);
         }

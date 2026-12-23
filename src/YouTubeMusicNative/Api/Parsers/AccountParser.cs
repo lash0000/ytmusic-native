@@ -29,6 +29,10 @@ internal static class AccountParser
                 x.Item1!,
                 x.r["title"].Text(),
                 x.r["shortBylineText"].Text() is { Length: > 0 } sub ? sub : null,
-                JsonNav.Thumbnail(x.r.Path("thumbnailRenderer.musicThumbnailRenderer.thumbnail.thumbnails"))))
+                JsonNav.Thumbnail(x.r.Path("thumbnailRenderer.musicThumbnailRenderer.thumbnail.thumbnails")))
+            {
+                // "ALL" means every selected song is already in the playlist.
+                ContainsTrack = string.Equals(x.r.Str("containsSelectedVideos"), "ALL", StringComparison.OrdinalIgnoreCase),
+            })
             .ToList();
 }

@@ -14,6 +14,8 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
 {
     private const int RadioThreshold = 2;
     private const int MaxConsecutiveErrors = 3;
+    /// <summary>How many upcoming songs a saved session keeps; long autoplay queues stay small and quick to load.</summary>
+    private const int MaxSavedUpcoming = 50;
 
     private readonly MpvPlayer _mpv;
     private readonly InnerTubeClient _api;
@@ -36,7 +38,7 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
 
     /// <summary>Where the current audio is coming from: YouTube (OPUS) or a lossless addon (FLAC).</summary>
     private sealed record SourceContext(
-        bool FromAddon, string? AddonName, string ExpectedCodec, int? BitDepth, int? SampleRate, bool Fallback);
+        string? AddonName, string ExpectedCodec, int? BitDepth, int? SampleRate, bool Fallback);
 
     private SourceContext? _sourceContext;
     private MpvAudioInfo? _mpvAudio; // last thing mpv reported for the current file
@@ -333,7 +335,7 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
 
     private void PlayFromYouTube(Track track, double startAt, bool fallback)
     {
-        _sourceContext = new SourceContext(false, null, "opus", null, null, fallback);
+        _sourceContext = new SourceContext(null, "opus", null, null, fallback);
         ApplyAudioFormat();
         _mpv.PlayVideo(track.VideoId, startAt);
     }
@@ -370,14 +372,14 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
             var at = _resolveStartAt;
             if (stream is not null)
             {
-                _sourceContext = new SourceContext(true, stream.AddonName, stream.Format ?? "flac",
+                _sourceContext = new SourceContext(stream.AddonName, stream.Format ?? "flac",
                     stream.BitDepth, stream.SampleRate, false);
                 ApplyAudioFormat();
                 _mpv.PlayUrl(stream.Url, at, stream.Headers);
             }
             else
             {
-                _sourceContext = new SourceContext(false, null, "opus", null, null, true);
+                _sourceContext = new SourceContext(null, "opus", null, null, true);
                 ApplyAudioFormat();
                 ShowStatus("No lossless source found — playing OPUS from YouTube");
                 _mpv.PlayVideo(track.VideoId, at);
@@ -402,73 +404,15 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
             return;
         }
 
-        var actual = string.IsNullOrWhiteSpace(_mpvAudio?.Codec) ? source.ExpectedCodec : _mpvAudio!.Codec!;
-        var (codec, lossless) = NormalizeCodec(actual);
-        int? bitDepth = null;
-        int? sampleRate = null;
-
-        if (lossless)
-        {
-            bitDepth = source.BitDepth ?? BitDepthFromSampleFormat(_mpvAudio?.SampleFormat);
-            sampleRate = _mpvAudio?.SampleRate is > 0 ? _mpvAudio.SampleRate : source.SampleRate;
-        }
-        else if (_mpvAudio?.SampleRate is > 0)
-        {
-            sampleRate = _mpvAudio.SampleRate;
-        }
-
-        var hiRes = lossless && ((bitDepth ?? 0) >= 24 || (sampleRate ?? 0) > 48000);
-        var specs = new List<string>(2);
-        if (lossless)
-        {
-            if (bitDepth is > 0) specs.Add($"{bitDepth}-bit");
-            if (sampleRate is > 0) specs.Add(FormatHz(sampleRate));
-        }
-        var shortDetail = specs.Count > 0 ? string.Join(" · ", specs) : null;
-        string detail;
-        if (lossless)
-        {
-            detail = specs.Count > 0 ? $"{codec} · {string.Join(" · ", specs)} — Lossless" : $"{codec} — Lossless";
-            if (!string.IsNullOrWhiteSpace(source.AddonName)) detail += $" · {source.AddonName}";
-        }
-        else
-        {
-            var rate = sampleRate is > 0 ? " · " + FormatHz(sampleRate) : "";
-            detail = source.Fallback
-                ? $"{codec}{rate} — no addon found a lossless stream for this song"
-                : $"{codec}{rate} — lossy audio from YouTube";
-        }
-
-        AudioFormat = new AudioFormatInfo(codec, shortDetail, detail, lossless, hiRes);
-    }
-
-    private static (string Codec, bool Lossless) NormalizeCodec(string raw)
-    {
-        var key = raw.Trim().ToLowerInvariant();
-        if (key.StartsWith("flac", StringComparison.Ordinal)) return ("FLAC", true);
-        if (key.StartsWith("alac", StringComparison.Ordinal)) return ("ALAC", true);
-        if (key.StartsWith("pcm", StringComparison.Ordinal) || key.StartsWith("wav", StringComparison.Ordinal)) return ("PCM", true);
-        if (key.StartsWith("opus", StringComparison.Ordinal)) return ("OPUS", false);
-        if (key.StartsWith("vorbis", StringComparison.Ordinal) || key.StartsWith("ogg", StringComparison.Ordinal)) return ("VORBIS", false);
-        if (key.StartsWith("aac", StringComparison.Ordinal)) return ("AAC", false);
-        if (key.StartsWith("mp3", StringComparison.Ordinal)) return ("MP3", false);
-        return key.Length == 0 ? ("OPUS", false) : (raw.Trim().ToUpperInvariant(), false);
-    }
-
-    private static int? BitDepthFromSampleFormat(string? format) => format?.Trim().ToLowerInvariant() switch
-    {
-        "s16" or "s16p" => 16,
-        // Decoders hand 24-bit FLAC to the audio chain as 32-bit integers.
-        "s32" or "s32p" => 24,
-        "s64" or "s64p" => 32,
-        _ => null,
-    };
-
-    private static string FormatHz(int? hz)
-    {
-        if (hz is not > 0) return "";
-        var value = hz.Value;
-        return value % 1000 == 0 ? $"{value / 1000} kHz" : $"{value / 1000.0:0.#} kHz";
+        AudioFormat = AudioFidelity.Build(
+            source.AddonName,
+            source.ExpectedCodec,
+            source.BitDepth,
+            source.SampleRate,
+            source.Fallback,
+            _mpvAudio?.Codec,
+            _mpvAudio?.SampleFormat,
+            _mpvAudio?.SampleRate);
     }
 
     /// <summary>
@@ -506,13 +450,17 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
         }
         // Finished the queue: next launch shows the track from the start.
         double position = _resumeAt ?? (_stopped ? 0 : Position);
+        var items = Queue.Items.ToList();
+        int keep = Queue.CurrentIndex + 1 + MaxSavedUpcoming;
+        if (items.Count > keep) items.RemoveRange(keep, items.Count - keep);
         _store.SaveSession(new SessionState
         {
-            Queue = [.. Queue.Items],
+            Queue = items,
             Index = Queue.CurrentIndex,
             Position = Math.Round(position, 1),
             Shuffle = Queue.Shuffle,
             Repeat = Queue.Repeat,
+            PinnedUpcoming = Queue.PinnedUpcoming,
             WasPlaying = !_stopped && !IsPaused,
         });
     }
@@ -525,7 +473,7 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
     public bool RestoreSession()
     {
         if (_store.LoadSession() is not { Queue.Count: > 0 } session) return false;
-        Queue.Restore(session.Queue, session.Index, session.Shuffle, session.Repeat);
+        Queue.Restore(session.Queue, session.Index, session.Shuffle, session.Repeat, session.PinnedUpcoming);
         if (Queue.Current is not { } track) return false;
 
         _stopped = true;

@@ -6,4 +6,6 @@ public sealed record AudioFormatInfo(
     string? DetailShort,
     string Detail,
     bool IsLossless,
-    bool IsHiRes);
+    bool IsHiRes,
+    string Source,
+    string Fidelity);

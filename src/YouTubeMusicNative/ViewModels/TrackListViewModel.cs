@@ -67,7 +67,7 @@ public abstract partial class TrackListViewModel : ObservableObject
     private void AddToQueue(Track? track)
     {
         if (track is null) return;
-        Playback.Queue.AddToEnd(track);
+        Playback.Queue.AddToQueue(track);
         Playback.ShowStatus($"Added \"{track.Title}\" to queue");
     }
 

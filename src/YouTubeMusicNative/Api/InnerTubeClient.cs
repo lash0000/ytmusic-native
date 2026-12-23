@@ -1,6 +1,8 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using YouTubeMusicNative.Api.Parsers;
@@ -16,6 +18,10 @@ public sealed class InnerTubeClient : IDisposable
 
     // ytmusicapi's search filter params: "EgWKAQ" + type + "AWoMEA4QChADEAQQCRAF". II = songs.
     private const string SongsFilterParams = "EgWKAQIIAWoMEA4QChADEAQQCRAF";
+
+    /// <summary>Upper bound on any InnerTube response body; generous for long pages, but bounded.</summary>
+    private const int MaxResponseBytes = 16 * 1024 * 1024;
+    private const int MaxSessionPageBytes = 2 * 1024 * 1024;
 
     private readonly HttpClient _http;
     private readonly string _clientVersion = "1." + DateTime.UtcNow.ToString("yyyyMMdd") + ".01.00";
@@ -175,7 +181,10 @@ public sealed class InnerTubeClient : IDisposable
         return playlistId;
     }
 
-    /// <summary>Adds many songs, a batch per request; songs already in the playlist are skipped.</summary>
+    /// <summary>
+    /// Adds many songs, one batch per request. DEDUPE_OPTION_SKIP adds the songs even if a copy is
+    /// already present, so callers should pass each video id at most once.
+    /// </summary>
     public async Task AddToPlaylistBulkAsync(string playlistId, IEnumerable<string> videoIds, CancellationToken ct = default)
     {
         foreach (var chunk in videoIds.Chunk(SongsPerRequest))
@@ -201,8 +210,11 @@ public sealed class InnerTubeClient : IDisposable
         await PostAsync("playlist/delete", body, null, ct);
     }
 
-    /// <summary>Adds a song; returns false if it was already in the playlist.</summary>
-    public async Task<bool> AddToPlaylistAsync(string playlistId, string videoId, CancellationToken ct = default)
+    /// <summary>
+    /// Adds a song; returns false if it was already in the playlist. With <paramref name="allowDuplicate"/>
+    /// a copy is added even when the song is already there.
+    /// </summary>
+    public async Task<bool> AddToPlaylistAsync(string playlistId, string videoId, bool allowDuplicate = false, CancellationToken ct = default)
     {
         var body = NewBody();
         body["playlistId"] = playlistId;
@@ -210,7 +222,7 @@ public sealed class InnerTubeClient : IDisposable
         {
             ["action"] = "ACTION_ADD_VIDEO",
             ["addedVideoId"] = videoId,
-            ["dedupeOption"] = "DEDUPE_OPTION_CHECK",
+            ["dedupeOption"] = allowDuplicate ? "DEDUPE_OPTION_SKIP" : "DEDUPE_OPTION_CHECK",
         });
         var json = await PostAsync("browse/edit_playlist", body, null, ct);
         var status = json.Str("status");
@@ -259,12 +271,15 @@ public sealed class InnerTubeClient : IDisposable
     /// <summary>Every song of a playlist or album (follows continuations, up to <paramref name="maxPages"/>).</summary>
     public async Task<List<Track>> GetAllPlaylistTracksAsync(string browseId, int maxPages = 100, CancellationToken ct = default)
     {
+        if (maxPages <= 0) return [];
         var tracks = new List<Track>();
+        var seenTokens = new HashSet<string>(StringComparer.Ordinal);
         var page = await GetPlaylistAsync(browseId, ct);
         for (int i = 0; ; i++)
         {
+            ct.ThrowIfCancellationRequested();
             tracks.AddRange(page.Tracks);
-            if (page.Next is not { } next || i + 1 >= maxPages) break;
+            if (page.Next is not { } next || i + 1 >= maxPages || !seenTokens.Add(next.Token)) break;
             page = await ContinuePlaylistAsync(next, ct);
         }
         return tracks;
@@ -324,9 +339,10 @@ public sealed class InnerTubeClient : IDisposable
             req.Headers.TryAddWithoutValidation("Accept-Language", "en-US,en;q=0.9");
             req.Headers.TryAddWithoutValidation("Cookie", auth.CookieHeader);
             using var resp = await _http.SendAsync(req);
-            return ParseSession(await resp.Content.ReadAsStringAsync());
+            var bytes = await Services.BoundedHttp.ReadBytesAsync(resp.Content, MaxSessionPageBytes, CancellationToken.None);
+            return ParseSession(Encoding.UTF8.GetString(bytes));
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException)
         {
             if (ReferenceEquals(_auth, auth)) _session = null; // retry on the next request
             return new SessionInfo("0", null);
@@ -404,8 +420,29 @@ public sealed class InnerTubeClient : IDisposable
         }
         using var _ = resp;
         Services.Connectivity.Instance.ReportSuccess();
-        await using var stream = await resp.Content.ReadAsStreamAsync(ct);
-        var json = await JsonNode.ParseAsync(stream, cancellationToken: ct);
+        byte[] payload;
+        try
+        {
+            payload = await Services.BoundedHttp.ReadBytesAsync(resp.Content, MaxResponseBytes, ct);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new HttpRequestException($"YouTube Music {endpoint} returned a response that was too large.", ex);
+        }
+        JsonNode? json;
+        try
+        {
+            json = JsonNode.Parse(payload.AsSpan());
+        }
+        catch (JsonException ex)
+        {
+            if (!resp.IsSuccessStatusCode)
+            {
+                var failure = $"YouTube Music {endpoint} failed ({(int)resp.StatusCode}): {resp.ReasonPhrase}";
+                throw (int)resp.StatusCode >= 500 ? new ServerErrorException(failure) : new HttpRequestException(failure, ex);
+            }
+            throw new HttpRequestException($"YouTube Music {endpoint} returned an unreadable response.", ex);
+        }
         if (!resp.IsSuccessStatusCode)
         {
             var message = json.Str("error.message") ?? resp.ReasonPhrase;

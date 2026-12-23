@@ -62,6 +62,8 @@ public sealed class SessionState
     public double Position { get; set; }
     public bool Shuffle { get; set; }
     public RepeatMode Repeat { get; set; }
+    /// <summary>How many songs right after the current one were queued with Play next / Add to queue.</summary>
+    public int PinnedUpcoming { get; set; }
     /// <summary>Music was playing (not paused) when this was saved.</summary>
     public bool WasPlaying { get; set; }
 }
@@ -112,7 +114,7 @@ public sealed class SettingsStore
         }
     }
 
-    public void Save() => File.WriteAllText(SettingsPath, JsonSerializer.Serialize(Settings, JsonOptions));
+    public void Save() => AtomicFile.WriteAllText(SettingsPath, JsonSerializer.Serialize(Settings, JsonOptions));
 
     public SessionState? LoadSession()
     {
@@ -131,9 +133,9 @@ public sealed class SettingsStore
         try
         {
             if (session is null) File.Delete(SessionPath);
-            else File.WriteAllText(SessionPath, JsonSerializer.Serialize(session));
+            else AtomicFile.WriteAllText(SessionPath, JsonSerializer.Serialize(session));
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // best effort; never let a resume snapshot break playback or shutdown
         }
@@ -156,8 +158,8 @@ public sealed class SettingsStore
     public void SaveCookies(string cookies, string netscapeForYtdl)
     {
         var enc = ProtectedData.Protect(Encoding.UTF8.GetBytes(cookies), null, DataProtectionScope.CurrentUser);
-        File.WriteAllBytes(CookiesPath, enc);
-        File.WriteAllText(YtdlCookiesPath, netscapeForYtdl);
+        AtomicFile.WriteAllBytes(CookiesPath, enc);
+        AtomicFile.WriteAllText(YtdlCookiesPath, netscapeForYtdl);
     }
 
     public void ClearCookies()
