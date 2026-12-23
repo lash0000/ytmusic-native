@@ -2,6 +2,7 @@
 #   libmpv-2.dll  (shinchiro mpv-winbuild-cmake, x86_64 dev build)
 #   yt-dlp.exe    (latest yt-dlp release)
 #   deno.exe      (JavaScript runtime yt-dlp needs for YouTube; bundled so playback works without Node/Deno installed)
+#   Last Updated: Dec. 24, 2026
 param([switch]$Force)
 
 $ErrorActionPreference = 'Stop'

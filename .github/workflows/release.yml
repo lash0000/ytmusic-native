@@ -1,7 +1,5 @@
 name: Release
 
-# Push a tag like v1.2.3 to build the installer and portable zip and publish them as a GitHub release.
-# Installed copies pick the new release up through their built-in updater.
 on:
   push:
     tags: ['v*']

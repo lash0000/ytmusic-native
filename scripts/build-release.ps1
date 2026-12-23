@@ -56,11 +56,9 @@ function Sign-File([string]$Path) {
 
 try {
     & (Join-Path $PSScriptRoot 'fetch-deps.ps1')
-
     Remove-Item $publish, $dist -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force $dist | Out-Null
 
-    # Self-contained, so the installer works on a machine without the .NET runtime.
     dotnet publish (Join-Path $root 'src\YouTubeMusicNative\YouTubeMusicNative.csproj') -c Release -r win-x64 --self-contained true `
         -p:Version=$Version -p:DebugType=none -p:DebugSymbols=false -o $publish
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
@@ -79,11 +77,8 @@ try {
 
     & $iscc /Q "/DAppVersion=$Version" "/DSourceDir=$publish" "/O$dist" (Join-Path $root 'installer\YouTubeMusicNative.iss')
     if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
-
     Sign-File (Join-Path $dist "YouTubeMusicNative-$Version-setup.exe")
-
     Compress-Archive -Path (Join-Path $publish '*') -DestinationPath (Join-Path $dist "YouTubeMusicNative-$Version-win-x64-portable.zip") -CompressionLevel Optimal
-
     Get-ChildItem $dist | ForEach-Object { '{0,-45} {1,8:N1} MB' -f $_.Name, ($_.Length / 1MB) }
 }
 finally {

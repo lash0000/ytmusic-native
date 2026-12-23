@@ -2,6 +2,7 @@
 ; Build:  ISCC installer\YouTubeMusicNative.iss /DAppVersion=1.2.3 /DSourceDir=<publish folder> /O<output folder>
 ; Installs for the current user (default, no admin prompt) or, picked on the first page, for all users in Program
 ; Files (asks for admin rights; the app's own updates then ask for them too). Updates keep the mode used before.
+; Believe in Free Software Movement.
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
