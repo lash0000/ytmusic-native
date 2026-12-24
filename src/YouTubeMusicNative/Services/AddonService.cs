@@ -327,20 +327,52 @@ public sealed class AddonService : ObservableObject
     // ---- resolving a song ---------------------------------------------------------------------------
 
     /// <summary>
-    /// Asks each enabled addon in turn; the first one that finds the song and returns a stream wins.
-    /// Returns null when no addon could provide it (playback falls back to YouTube's OPUS).
+    /// Asks every enabled addon in parallel, keeps only candidates that confidently match
+    /// <paramref name="track"/>, then resolves the best one's stream URL. A weak or ambiguous match
+    /// is ignored so playback falls back to YouTube instead of playing the wrong song.
     /// </summary>
-    public async Task<AddonStreamResult?> ResolveAsync(Track track, CancellationToken ct)
+    public async Task<AddonStreamResult?> ResolveAsync(Track track, CancellationToken ct, bool downloadsOnly = false)
     {
-        var addons = Items.Where(a => a.IsEnabled).ToList();
-        foreach (var addon in addons)
+        var addons = Items.Where(a => a.IsEnabled && (!downloadsOnly || a.AllowDownloads)).ToList();
+        if (addons.Count == 0) return null;
+
+        var searches = addons.Select((addon, index) => SearchAddonAsync(addon, index, track, ct)).ToList();
+        var results = await Task.WhenAll(searches).ConfigureAwait(false);
+        var matches = results.SelectMany(r => r)
+            .OrderByDescending(m => m.Match.Score)
+            .ThenBy(m => m.AddonIndex)
+            .ThenBy(m => m.CandidateIndex)
+            .ToList();
+        if (matches.Count == 0)
+        {
+            AppLog.Write($"addon: no confident match for {track.VideoId} \"{track.Title}\" — {track.Artists}");
+            return null;
+        }
+
+        var top = matches[0];
+        foreach (var other in matches.Skip(1))
+        {
+            if (top.Match.Score - other.Match.Score >= 0.06) break;
+            if (AddonMatcher.IsConflictingNearTie(top.Match, other.Match))
+            {
+                AppLog.Write($"addon {top.Addon.Name}: ambiguous match for {track.VideoId} \"{track.Title}\" " +
+                    $"(top \"{top.Candidate.Title}\" / {top.Candidate.Artist} vs \"{other.Candidate.Title}\" / {other.Candidate.Artist})");
+                return null;
+            }
+        }
+
+        foreach (var match in matches)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
-                var result = await ResolveFromAddonAsync(addon, track, ct).ConfigureAwait(false);
-                if (result is not null) return result;
-                AppLog.Write($"addon {addon.Name}: no match for {track.VideoId}");
+                var result = await ResolveStreamAsync(match.Addon, match.BaseUrl, match.Candidate, ct).ConfigureAwait(false);
+                if (result is not null)
+                {
+                    AppLog.Write($"addon {match.Addon.Name}: matched {track.VideoId} \"{track.Title}\" — {track.Artists} " +
+                        $"with \"{match.Candidate.Title}\" — {match.Candidate.Artist} ({match.Match.Reason}, score {match.Match.Score:F2})");
+                    return result;
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -349,29 +381,78 @@ public sealed class AddonService : ObservableObject
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or JsonException
                                            or FormatException or UriFormatException or InvalidOperationException or InvalidDataException)
             {
-                AppLog.Write($"addon {addon.Name}: {ex.Message}");
+                AppLog.Write($"addon {match.Addon.Name}: stream failed for \"{match.Candidate.Title}\": {ex.Message}");
             }
         }
         return null;
     }
 
-    private async Task<AddonStreamResult?> ResolveFromAddonAsync(AddonInfo addon, Track track, CancellationToken ct)
+    private sealed record RankedCandidate(
+        AddonInfo Addon,
+        int AddonIndex,
+        string BaseUrl,
+        AddonTrackCandidate Candidate,
+        int CandidateIndex,
+        AddonMatchResult Match);
+
+    /// <summary>Same confident matching as playback, but only addons whose manifest allows downloads.</summary>
+    public Task<AddonStreamResult?> ResolveForDownloadAsync(Track track, CancellationToken ct) =>
+        ResolveAsync(track, ct, downloadsOnly: true);
+
+    private async Task<List<RankedCandidate>> SearchAddonAsync(AddonInfo addon, int addonIndex, Track track, CancellationToken ct)
     {
-        var baseUrl = addon.Url;
-        var searchParams = new Dictionary<string, string>(addon.Defaults, StringComparer.OrdinalIgnoreCase)
+        var found = new List<RankedCandidate>();
+        try
         {
-            ["q"] = $"{track.Title} {track.Artists}".Trim(),
-        };
-        var searchUrl = BuildEndpoint(baseUrl + "/search", searchParams);
-        using var searchDoc = await SendJsonAsync(searchUrl, ct).ConfigureAwait(false);
-        var best = PickBestCandidate(ReadSearchCandidates(searchDoc.RootElement), track);
-        if (best is null) return null;
+            var baseUrl = addon.Url;
+            var searchParams = new Dictionary<string, string>(addon.Defaults, StringComparer.OrdinalIgnoreCase)
+            {
+                ["q"] = $"{track.Title} {track.Artists}".Trim(),
+            };
+            var searchUrl = BuildEndpoint(baseUrl + "/search", searchParams);
+            using var searchDoc = await SendJsonAsync(searchUrl, ct).ConfigureAwait(false);
+            var candidates = ReadSearchCandidates(searchDoc.RootElement);
+            AddonTrackCandidate? bestRejected = null;
+            AddonMatchResult? bestRejectedResult = null;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var match = AddonMatcher.Evaluate(track, candidates[i]);
+                if (match.Accepted)
+                {
+                    found.Add(new RankedCandidate(addon, addonIndex, baseUrl, candidates[i], i, match));
+                    continue;
+                }
+                bestRejected ??= candidates[i];
+                bestRejectedResult ??= match;
+            }
+            if (found.Count == 0)
+            {
+                var detail = bestRejected is null
+                    ? "no candidates"
+                    : $"best rejected \"{bestRejected.Title}\" — {bestRejected.Artist} ({bestRejectedResult!.Reason})";
+                AppLog.Write($"addon {addon.Name}: {detail} for {track.VideoId} \"{track.Title}\" — {track.Artists}");
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or JsonException
+                                       or FormatException or UriFormatException or InvalidOperationException or InvalidDataException)
+        {
+            AppLog.Write($"addon {addon.Name}: {ex.Message}");
+        }
+        return found;
+    }
 
-        if (!string.IsNullOrWhiteSpace(best.StreamUrl))
-            return BuildStreamResult(addon, baseUrl, best.StreamUrl!, best.Format, best.BitDepth, best.SampleRate, null);
+    private async Task<AddonStreamResult?> ResolveStreamAsync(
+        AddonInfo addon, string baseUrl, AddonTrackCandidate candidate, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(candidate.StreamUrl))
+            return BuildStreamResult(addon, baseUrl, candidate.StreamUrl!, candidate.Format, candidate.BitDepth, candidate.SampleRate, null);
 
-        if (string.IsNullOrWhiteSpace(best.Id)) return null;
-        var streamUrl = BuildEndpoint(baseUrl + "/stream/" + Uri.EscapeDataString(best.Id!), addon.Defaults);
+        if (string.IsNullOrWhiteSpace(candidate.Id)) return null;
+        var streamUrl = BuildEndpoint(baseUrl + "/stream/" + Uri.EscapeDataString(candidate.Id), addon.Defaults);
         using var streamDoc = await SendJsonAsync(streamUrl, ct).ConfigureAwait(false);
         return ParseStreamDocument(addon, baseUrl, streamDoc.RootElement);
     }
@@ -396,14 +477,7 @@ public sealed class AddonService : ObservableObject
         var rawUrl = GetText(root, "url");
         if (string.IsNullOrWhiteSpace(rawUrl)) return null;
 
-        string? format = null;
-        foreach (var name in FormatKeys)
-        {
-            var value = GetText(root, name);
-            if (string.IsNullOrWhiteSpace(value)) continue;
-            format = value;
-            break;
-        }
+        var format = GetFormatText(root);
         var bitDepth = ParsePositiveIntProperty(root, BitDepthKeys);
         var sampleRate = NormalizeSampleRate(ParsePositiveIntProperty(root, SampleRateKeys));
         var headers = ReadHeaders(root);
@@ -431,7 +505,7 @@ public sealed class AddonService : ObservableObject
         {
             return null;
         }
-        return new AddonStreamResult(url, NormalizeFormat(format, url), bitDepth, sampleRate, headers, addon.Name);
+        return new AddonStreamResult(url, InferFormat(format, url), bitDepth, sampleRate, headers, addon.Name);
     }
 
     private static Dictionary<string, string>? ReadHeaders(JsonElement root)
@@ -448,29 +522,56 @@ public sealed class AddonService : ObservableObject
         return headers;
     }
 
-    private static string NormalizeFormat(string? format, string url)
+    /// <summary>
+    /// A format for an addon that did not name one, from the codec/container label or the
+    /// URL's extension. Returns null when nothing identifies the container (instead of
+    /// guessing), so the caller can fall back to what mpv actually decodes.
+    /// </summary>
+    internal static string? InferFormat(string? format, string url)
     {
-        if (!string.IsNullOrWhiteSpace(format))
-        {
-            var f = format.Trim().ToLowerInvariant();
-            if (f.Contains("flac")) return "flac";
-            if (f.Contains("opus")) return "opus";
-            if (f.Contains("alac")) return "alac";
-            if (f.Contains("aac") || f.Contains("m4a")) return "aac";
-            if (f.Contains("wav") || f.Contains("pcm")) return "wav";
-            if (f.Contains("vorbis") || f.Contains("ogg")) return "vorbis";
-            if (f.Contains("mp3")) return "mp3";
-        }
+        return NormalizeFormatLabel(format) ?? FormatFromUrl(url);
+    }
+
+    private static string? NormalizeFormatLabel(string? format)
+    {
+        if (string.IsNullOrWhiteSpace(format)) return null;
+        var f = format.Trim().ToLowerInvariant();
+        if (f.Contains("flac")) return "flac";
+        if (f.Contains("opus")) return "opus";
+        if (f.Contains("alac")) return "alac";
+        if (f.Contains("aac") || f.Contains("m4a") || f.Contains("mp4")) return "aac";
+        if (f.Contains("wav") || f.Contains("pcm")) return "wav";
+        if (f.Contains("vorbis") || f.Contains("ogg")) return "vorbis";
+        if (f.Contains("mp3") || f.Contains("mpeg")) return "mp3";
+        if (f.Contains("webm")) return "opus";
+        return null;
+    }
+
+    private static string? FormatFromUrl(string url)
+    {
         var path = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.AbsolutePath : url;
         return Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".flac" => "flac",
             ".opus" or ".ogg" or ".oga" or ".webm" => "opus",
             ".mp3" => "mp3",
-            ".m4a" or ".aac" => "aac",
+            ".m4a" or ".aac" or ".mp4" => "aac",
             ".wav" => "wav",
-            _ => "flac",
+            ".alac" => "alac",
+            _ => null,
         };
+    }
+
+    /// <summary>The first non-empty string among the format keys; non-string metadata is ignored.</summary>
+    private static string? GetFormatText(JsonElement obj)
+    {
+        foreach (var name in FormatKeys)
+        {
+            if (!TryGetProperty(obj, name, out var value) || value.ValueKind != JsonValueKind.String) continue;
+            var text = value.GetString();
+            if (!string.IsNullOrWhiteSpace(text)) return text.Trim();
+        }
+        return null;
     }
 
     private async Task<JsonDocument> SendJsonAsync(string url, CancellationToken ct)
@@ -491,12 +592,9 @@ public sealed class AddonService : ObservableObject
 
     // ---- search matching ------------------------------------------------------------------------------
 
-    private sealed record SearchCandidate(
-        string Id, string Title, string Artist, double? Duration, string? StreamUrl, string? Format, int? BitDepth, int? SampleRate);
-
-    private static List<SearchCandidate> ReadSearchCandidates(JsonElement root)
+    private static List<AddonTrackCandidate> ReadSearchCandidates(JsonElement root)
     {
-        var list = new List<SearchCandidate>();
+        var list = new List<AddonTrackCandidate>();
         JsonElement? array = null;
         if (root.ValueKind == JsonValueKind.Array) array = root;
         else if (root.ValueKind == JsonValueKind.Object)
@@ -518,13 +616,15 @@ public sealed class AddonService : ObservableObject
             var id = GetText(item, "id", "trackId", "track_id");
             var title = GetText(item, "title", "name");
             if (id.Length == 0 && title.Length == 0) continue;
-            list.Add(new SearchCandidate(
+            var album = GetText(item, "album", "albumName", "album_name");
+            list.Add(new AddonTrackCandidate(
                 id,
                 title,
                 GetArtist(item),
+                string.IsNullOrWhiteSpace(album) ? null : album,
                 GetDuration(item),
                 GetText(item, "streamURL", "streamUrl", "stream_url", "url"),
-                GetText(item, FormatKeys),
+                GetFormatText(item),
                 ParsePositiveIntProperty(item, BitDepthKeys),
                 NormalizeSampleRate(ParsePositiveIntProperty(item, SampleRateKeys))));
         }
@@ -633,76 +733,4 @@ public sealed class AddonService : ObservableObject
         return total;
     }
 
-    private static SearchCandidate? PickBestCandidate(List<SearchCandidate> candidates, Track track)
-    {
-        SearchCandidate? best = null;
-        double bestScore = 0;
-        foreach (var candidate in candidates)
-        {
-            var score = ScoreCandidate(candidate, track);
-            if (score > bestScore)
-            {
-                bestScore = score;
-                best = candidate;
-            }
-        }
-        return bestScore >= 0.5 ? best : null;
-    }
-
-    private static double ScoreCandidate(SearchCandidate candidate, Track track)
-    {
-        var wantedTitle = NormalizeTitle(track.Title);
-        var candidateTitle = NormalizeTitle(candidate.Title);
-        if (wantedTitle.Length == 0 || candidateTitle.Length == 0) return 0;
-
-        double titleScore;
-        if (wantedTitle == candidateTitle) titleScore = 1.0;
-        else if (wantedTitle.Contains(candidateTitle) || candidateTitle.Contains(wantedTitle)) titleScore = 0.82;
-        else titleScore = TokenJaccard(wantedTitle, candidateTitle) * 0.9;
-        if (titleScore < 0.45) return 0;
-
-        var score = titleScore;
-        var wantedArtist = NormalizeTitle(track.Artists);
-        var candidateArtist = NormalizeTitle(candidate.Artist);
-        if (wantedArtist.Length > 0 && candidateArtist.Length > 0)
-            score += SharesToken(wantedArtist, candidateArtist) ? 0.12 : -0.12;
-
-        var wantedDuration = PlaybackService.ParseDuration(track.Duration);
-        if (wantedDuration > 0 && candidate.Duration is > 0)
-        {
-            var diff = Math.Abs(wantedDuration - candidate.Duration.Value);
-            score += diff <= 3 ? 0.15 : diff <= 10 ? 0.05 : diff > 25 ? -0.35 : 0;
-        }
-        return score;
-    }
-
-    private static string NormalizeTitle(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return "";
-        var s = text.ToLowerInvariant();
-        s = Regex.Replace(s, @"[\(\[\{].*?[\)\]\}]", " ");
-        s = Regex.Replace(s, @"\b(feat|ft|featuring)\.?\b.*$", " ");
-        var chars = s.Select(c => char.IsLetterOrDigit(c) ? c : ' ');
-        return Regex.Replace(new string(chars.ToArray()), @"\s+", " ").Trim();
-    }
-
-    private static HashSet<string> Tokens(string normalized) =>
-        normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
-
-    private static bool SharesToken(string a, string b)
-    {
-        var left = Tokens(a);
-        left.IntersectWith(Tokens(b));
-        return left.Count > 0;
-    }
-
-    private static double TokenJaccard(string a, string b)
-    {
-        var left = Tokens(a);
-        var right = Tokens(b);
-        if (left.Count == 0 || right.Count == 0) return 0;
-        int intersection = left.Count(right.Contains);
-        int union = left.Count + right.Count - intersection;
-        return union == 0 ? 0 : (double)intersection / union;
-    }
 }

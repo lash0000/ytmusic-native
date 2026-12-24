@@ -52,6 +52,9 @@ public sealed class AppSettings
 
     /// <summary>Lossless addons the user added by URL in Account &amp; settings (each serves a manifest.json).</summary>
     public List<AddonRecord> Addons { get; set; } = [];
+
+    /// <summary>Where downloaded songs are saved. Null until the user picks a folder (no default path).</summary>
+    public string? DownloadsFolder { get; set; }
 }
 
 /// <summary>What was playing when the app last closed, so it can pick up where it left off.</summary>

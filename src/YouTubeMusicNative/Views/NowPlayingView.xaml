@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:v="clr-namespace:YouTubeMusicNative.Views"
+             xmlns:s="clr-namespace:YouTubeMusicNative.Services"
              Style="{StaticResource PageRoot}">
     <!-- DataContext: QueueViewModel -->
     <Grid>
@@ -91,7 +92,31 @@
                     <TextBlock v:ArtistLinks.Track="{Binding Playback.NowPlaying}" Style="{StaticResource Sub}" FontSize="16"
                                Foreground="#D9FFFFFF" TextAlignment="Center" Margin="0,6,0,0"/>
                     <TextBlock v:ArtistLinks.Album="{Binding Playback.NowPlaying}" Style="{StaticResource Sub}" TextAlignment="Center" Margin="0,4,0,0"/>
-                    <v:AudioFormatBadge HorizontalAlignment="Center" Margin="0,10,0,0"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
+                        <v:AudioFormatBadge VerticalAlignment="Center"/>
+                        <Button Style="{StaticResource IconButton}" FontSize="15" Margin="10,0,0,0"
+                                Command="{Binding DataContext.Download.DownloadCommand, RelativeSource={RelativeSource AncestorType=v:ShellView}}"
+                                CommandParameter="{Binding Playback.NowPlaying}">
+                            <Button.Content>
+                                <MultiBinding Converter="{StaticResource Downloading}" ConverterParameter="&#xE895;|&#xE896;">
+                                    <Binding Path="Playback.NowPlaying.VideoId"/>
+                                    <Binding Path="Download.ActiveVersion" Source="{x:Static s:DownloadService.Instance}"/>
+                                </MultiBinding>
+                            </Button.Content>
+                            <Button.ToolTip>
+                                <MultiBinding Converter="{StaticResource Downloading}" ConverterParameter="Downloading…|Download song">
+                                    <Binding Path="Playback.NowPlaying.VideoId"/>
+                                    <Binding Path="Download.ActiveVersion" Source="{x:Static s:DownloadService.Instance}"/>
+                                </MultiBinding>
+                            </Button.ToolTip>
+                            <Button.Foreground>
+                                <MultiBinding Converter="{StaticResource Downloading}" ConverterParameter="#FF5571|#B3B3B3">
+                                    <Binding Path="Playback.NowPlaying.VideoId"/>
+                                    <Binding Path="Download.ActiveVersion" Source="{x:Static s:DownloadService.Instance}"/>
+                                </MultiBinding>
+                            </Button.Foreground>
+                        </Button>
+                    </StackPanel>
                 </StackPanel>
             </Grid>
 

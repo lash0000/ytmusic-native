@@ -81,6 +81,7 @@ public sealed record PlaylistInfo(
 
     public bool CanDelete => (IsOwned || IsLocal) && !IsBuiltIn && Source != PlaylistSource.Cached;
     public bool CanRemoveFromLibrary => !IsOwned && !IsBuiltIn && Source == PlaylistSource.YouTube;
+    public string DownloadLabel => KindLabel == "Album" ? "Download album" : "Download playlist";
 }
 
 public enum PlaylistSource { YouTube, Local, Cached }

@@ -192,11 +192,23 @@
                 <Grid>
                     <ContentControl Content="{Binding CurrentPage}" Focusable="False" v:Motion.PageTransition="True"/>
 
-                    <Border VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16,0,16,20"
-                            Background="#F2FFFFFF" CornerRadius="8" Padding="16,10" MaxWidth="560"
-                            Visibility="{Binding Playback.StatusMessage, Converter={StaticResource Vis}}">
-                        <TextBlock Text="{Binding Playback.StatusMessage}" TextWrapping="Wrap" Foreground="Black" FontWeight="SemiBold"/>
-                    </Border>
+                    <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16,0,16,20" MaxWidth="560">
+                        <Border Background="#F2121212" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,10"
+                                Margin="0,0,0,8"
+                                Visibility="{Binding Download.IsActive, Converter={StaticResource BoolVis}}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <v:Spinner Width="16" Height="16" Thickness="2" Foreground="{StaticResource Accent}" Margin="0,0,10,0"/>
+                                <TextBlock Text="{Binding Download.ActivityText}" TextWrapping="Wrap" Foreground="White" FontWeight="SemiBold"
+                                           MaxWidth="440" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding Download.ActivityPercent}" Foreground="#B3FFFFFF" FontWeight="SemiBold"
+                                           Margin="8,0,0,0" VerticalAlignment="Center" MinWidth="34" TextAlignment="Right"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#F2FFFFFF" CornerRadius="8" Padding="16,10" HorizontalAlignment="Center"
+                                Visibility="{Binding Playback.StatusMessage, Converter={StaticResource Vis}}">
+                            <TextBlock Text="{Binding Playback.StatusMessage}" TextWrapping="Wrap" Foreground="Black" FontWeight="SemiBold"/>
+                        </Border>
+                    </StackPanel>
                 </Grid>
             </Border>
 

@@ -74,6 +74,8 @@
                                         <MenuItem Header="Copy to this PC" Tag="&#xE977;" CommandParameter="{Binding}"
                                                   Command="{Binding PlacementTarget.Tag.CopyToLocalCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                   Visibility="{Binding IsLocal, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
+                                        <MenuItem Header="{Binding DownloadLabel}" Tag="&#xE896;" CommandParameter="{Binding}"
+                                                  Command="{Binding PlacementTarget.Tag.DownloadPlaylistCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                                         <MenuItem Header="Upload to YouTube Music" Tag="&#xE898;" CommandParameter="{Binding}"
                                                   Command="{Binding PlacementTarget.Tag.UploadToYouTubeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                   Visibility="{Binding CanUpload, Converter={StaticResource BoolVis}}"/>

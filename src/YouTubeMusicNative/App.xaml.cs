@@ -175,6 +175,7 @@ public partial class App : Application
         _store?.Save();
         // Not while Windows is shutting down: the update then installs at the next start instead.
         if (!_sessionEnding) _vm?.Updates.InstallPendingOnExit();
+        _vm?.Download.Dispose();
         _vm?.Updates.Dispose();
         _tray?.Dispose();
         _media?.Dispose();

@@ -31,6 +31,8 @@ public sealed partial class PlaylistViewModel : TrackListViewModel
     /// <summary>"Upload to YouTube Music" in the more menu: a local playlist, while signed in.</summary>
     public bool CanUpload => IsLocal && _api.IsLoggedIn;
 
+    public string DownloadLabel => Info.DownloadLabel;
+
     /// <summary>Owner line in the header; local playlists' library subtitle is just the song count, already shown.</summary>
     public string HeaderSubtitle => IsLocal ? "On this PC" : Info.Subtitle;
 

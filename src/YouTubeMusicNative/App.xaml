@@ -41,6 +41,7 @@
         <s:EnumEqualsConverter x:Key="IsPage"/>
         <s:EqualsMultiConverter x:Key="EqualsMulti"/>
         <s:LikedConverter x:Key="Liked"/>
+        <s:DownloadingConverter x:Key="Downloading"/>
         <s:FractionConverter x:Key="Fraction"/>
         <s:ColorToBrushConverter x:Key="ColorBrush"/>
         <s:IndexConverter x:Key="Index"/>
@@ -777,6 +778,20 @@
             </MenuItem>
             <MenuItem Header="Add to playlist…" Tag="&#xE8F4;"
                       Command="{Binding AddToPlaylistCommand, Source={x:Static vm:LibraryActions.Instance}}" CommandParameter="{Binding}"/>
+            <MenuItem Command="{Binding DownloadCommand, Source={x:Static s:DownloadService.Instance}}" CommandParameter="{Binding}">
+                <MenuItem.Header>
+                    <MultiBinding Converter="{StaticResource Downloading}" ConverterParameter="Downloading…|Download">
+                        <Binding Path="VideoId"/>
+                        <Binding Path="ActiveVersion" Source="{x:Static s:DownloadService.Instance}"/>
+                    </MultiBinding>
+                </MenuItem.Header>
+                <MenuItem.Tag>
+                    <MultiBinding Converter="{StaticResource Downloading}" ConverterParameter="&#xE895;|&#xE896;">
+                        <Binding Path="VideoId"/>
+                        <Binding Path="ActiveVersion" Source="{x:Static s:DownloadService.Instance}"/>
+                    </MultiBinding>
+                </MenuItem.Tag>
+            </MenuItem>
             <MenuItem Header="Remove from this playlist" Tag="&#xE74D;"
                       Command="{Binding PlacementTarget.Tag.RemoveFromPlaylistCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                       CommandParameter="{Binding}"
@@ -806,6 +821,20 @@
             </MenuItem>
             <MenuItem Header="Add to playlist…" Tag="&#xE8F4;"
                       Command="{Binding AddToPlaylistCommand, Source={x:Static vm:LibraryActions.Instance}}" CommandParameter="{Binding}"/>
+            <MenuItem Command="{Binding DownloadCommand, Source={x:Static s:DownloadService.Instance}}" CommandParameter="{Binding}">
+                <MenuItem.Header>
+                    <MultiBinding Converter="{StaticResource Downloading}" ConverterParameter="Downloading…|Download">
+                        <Binding Path="VideoId"/>
+                        <Binding Path="ActiveVersion" Source="{x:Static s:DownloadService.Instance}"/>
+                    </MultiBinding>
+                </MenuItem.Header>
+                <MenuItem.Tag>
+                    <MultiBinding Converter="{StaticResource Downloading}" ConverterParameter="&#xE895;|&#xE896;">
+                        <Binding Path="VideoId"/>
+                        <Binding Path="ActiveVersion" Source="{x:Static s:DownloadService.Instance}"/>
+                    </MultiBinding>
+                </MenuItem.Tag>
+            </MenuItem>
             <MenuItem Tag="&#xE74D;"
                       Header="{Binding SourcePlaylistTitle, StringFormat='Remove from {0}'}"
                       Command="{Binding RemoveFromPlaylistCommand, Source={x:Static vm:LibraryActions.Instance}}" CommandParameter="{Binding}"
@@ -1302,6 +1331,20 @@
             </MenuItem>
             <MenuItem Header="Add to playlist…" Tag="&#xE8F4;"
                       Command="{Binding AddToPlaylistCommand, Source={x:Static vm:LibraryActions.Instance}}" CommandParameter="{Binding}"/>
+            <MenuItem Command="{Binding DownloadCommand, Source={x:Static s:DownloadService.Instance}}" CommandParameter="{Binding}">
+                <MenuItem.Header>
+                    <MultiBinding Converter="{StaticResource Downloading}" ConverterParameter="Downloading…|Download">
+                        <Binding Path="VideoId"/>
+                        <Binding Path="ActiveVersion" Source="{x:Static s:DownloadService.Instance}"/>
+                    </MultiBinding>
+                </MenuItem.Header>
+                <MenuItem.Tag>
+                    <MultiBinding Converter="{StaticResource Downloading}" ConverterParameter="&#xE895;|&#xE896;">
+                        <Binding Path="VideoId"/>
+                        <Binding Path="ActiveVersion" Source="{x:Static s:DownloadService.Instance}"/>
+                    </MultiBinding>
+                </MenuItem.Tag>
+            </MenuItem>
             <Separator/>
             <MenuItem Header="Start radio" Tag="&#xE8D6;"
                       Command="{Binding StartRadioCommand, Source={x:Static vm:LibraryActions.Instance}}" CommandParameter="{Binding}"/>

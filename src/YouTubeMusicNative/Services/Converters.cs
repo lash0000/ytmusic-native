@@ -173,6 +173,26 @@ public sealed class LikedConverter : IMultiValueConverter
         throw new NotSupportedException();
 }
 
+/// <summary>
+/// [videoId, DownloadService.ActiveVersion] → whether that song is downloading.
+/// ConverterParameter "a|b" returns a or b; "not" returns the inverse bool (for IsEnabled).
+/// </summary>
+public sealed class DownloadingConverter : IMultiValueConverter
+{
+    public object Convert(object?[] values, Type targetType, object? parameter, CultureInfo culture)
+    {
+        bool downloading = values.Length > 0 && values[0] is string id && DownloadService.Instance?.IsDownloading(id) == true;
+        if (parameter is not string p) return downloading;
+        if (p == "not") return !downloading;
+        if (p.Split('|') is not [var yes, var no]) return downloading;
+        var result = downloading ? yes : no;
+        return typeof(Brush).IsAssignableFrom(targetType) ? new BrushConverter().ConvertFromString(result)! : result;
+    }
+
+    public object[] ConvertBack(object? value, Type[] targetTypes, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>[position, duration] → 0..1 (for progress lines drawn with a ScaleTransform).</summary>
 public sealed class FractionConverter : IMultiValueConverter
 {

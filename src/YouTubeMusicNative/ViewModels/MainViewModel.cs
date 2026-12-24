@@ -31,6 +31,7 @@ public sealed partial class MainViewModel : ObservableObject
     public QueueViewModel Queue { get; }
     public LoginViewModel Login { get; }
     public LibraryActions Actions { get; }
+    public DownloadService Download { get; }
     public UpdateService Updates { get; }
 
     [ObservableProperty] private object? _currentPage;
@@ -213,6 +214,7 @@ public sealed partial class MainViewModel : ObservableObject
         _store = store;
         Updates = new UpdateService(store);
         Playback = playback;
+        Download = new DownloadService(store, playback, api);
         Home = new HomeViewModel(api, playback, OpenPlaylist, () => Navigate(AppPage.NowPlaying));
         Search = new SearchViewModel(api, playback, store, query =>
         {
@@ -581,6 +583,36 @@ public sealed partial class MainViewModel : ObservableObject
             OpenPlaylist(Library.Playlists.FirstOrDefault(p => p.BrowseId == copy.Id)
                          ?? new PlaylistInfo(copy.Id, copy.Title, "Playlist", copy.Tracks.FirstOrDefault()?.ThumbnailUrl) { Source = PlaylistSource.Local });
         });
+    }
+
+    /// <summary>Downloads every song of an album or playlist, lossless first and OPUS as fallback.</summary>
+    [RelayCommand]
+    private async Task DownloadPlaylistAsync(object? parameter)
+    {
+        if (InfoOf(parameter) is not { } info) return;
+        if (Download.IsBulkDownloadRunning)
+        {
+            Playback.ShowStatus("An album download is already running");
+            return;
+        }
+        if (!Download.EnsureFolderConfigured()) return;
+        Playback.ShowStatus($"Loading songs from {info.Title}…");
+        IReadOnlyList<Track> songs;
+        try
+        {
+            songs = await LoadAllSongsAsync(info);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+        {
+            Playback.ShowStatus(ex is TaskCanceledException ? "Request timed out." : ex.Message);
+            return;
+        }
+        if (songs.Count == 0)
+        {
+            Playback.ShowStatus($"Nothing to download in \"{info.Title}\"");
+            return;
+        }
+        await Download.DownloadCollectionAsync(info.Title, songs);
     }
 
     /// <summary>Makes a YouTube Music playlist from a local one (asks for the title and privacy first).</summary>

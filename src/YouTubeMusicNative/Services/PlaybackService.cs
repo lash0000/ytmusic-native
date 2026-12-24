@@ -581,7 +581,7 @@ public sealed partial class PlaybackService : ObservableObject, IDisposable
     /// yt-dlp needs a JS runtime for YouTube. Prefer the Deno shipped next to the app; otherwise yt-dlp finds a
     /// Deno on PATH by itself, and Node has to be named explicitly.
     /// </summary>
-    private static string? FindJsRuntime()
+    internal static string? FindJsRuntime()
     {
         var bundled = Path.Combine(AppContext.BaseDirectory, "deno.exe");
         if (File.Exists(bundled)) return "deno:" + bundled;

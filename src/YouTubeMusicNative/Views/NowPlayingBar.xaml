@@ -54,6 +54,27 @@
                             </MultiBinding>
                         </Button.Foreground>
                     </Button>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Margin="2,0,0,0" FontSize="15"
+                            Command="{Binding Download.DownloadCommand}" CommandParameter="{Binding Playback.NowPlaying}">
+                        <Button.Content>
+                            <MultiBinding Converter="{StaticResource Downloading}" ConverterParameter="&#xE895;|&#xE896;">
+                                <Binding Path="Playback.NowPlaying.VideoId"/>
+                                <Binding Path="Download.ActiveVersion"/>
+                            </MultiBinding>
+                        </Button.Content>
+                        <Button.ToolTip>
+                            <MultiBinding Converter="{StaticResource Downloading}" ConverterParameter="Downloading…|Download song">
+                                <Binding Path="Playback.NowPlaying.VideoId"/>
+                                <Binding Path="Download.ActiveVersion"/>
+                            </MultiBinding>
+                        </Button.ToolTip>
+                        <Button.Foreground>
+                            <MultiBinding Converter="{StaticResource Downloading}" ConverterParameter="#FF5571|#B3B3B3">
+                                <Binding Path="Playback.NowPlaying.VideoId"/>
+                                <Binding Path="Download.ActiveVersion"/>
+                            </MultiBinding>
+                        </Button.Foreground>
+                    </Button>
                     <TextBlock Text="{Binding Playback.NowPlaying.Title}" Style="{StaticResource Title}" VerticalAlignment="Center"/>
                 </DockPanel>
                 <DockPanel Margin="0,3,0,0">
